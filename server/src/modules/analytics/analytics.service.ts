@@ -1060,7 +1060,7 @@ export class AnalyticsService {
       safeFind("storage_zones", {
         select: "id name code capacity_kg current_weight_kg current_load_kg temperature_celsius current_temperature_c humidity_pct current_humidity_percent status condition_status",
       }),
-      safeFindByDate("storage_condition_readings", "recorded_at", start, "storage_zone_id zone_id temperature_celsius temperature_c humidity_pct humidity_percent recorded_at"),
+      safeFindByDate("storage_condition_readings", "reading_at", start, "storage_zone_id zone_id temperature_celsius temperature_c humidity_pct humidity_percent reading_at"),
     ]);
 
     const activeLots = stockLots.filter((row) => {

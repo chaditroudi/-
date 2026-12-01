@@ -235,6 +235,107 @@ export const RequisitionsList = ({
     ordered: requisitions.filter((r) => normalizeRequisitionStatus(r.status) === 'ORDERED').length,
   };
 
+  const renderRequisitionActions = (req: PurchaseRequisition) => {
+    const pending = isRequisitionPending(req.status);
+    const normalizedStatus = normalizeRequisitionStatus(req.status);
+    return (
+      <div className="flex justify-end gap-1 flex-wrap">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => onView(req)}
+          title="Voir détail"
+          className="h-9 w-9 text-muted-foreground hover:text-foreground"
+        >
+          <Eye className="h-4 w-4" />
+        </Button>
+
+        {onSubmit &&
+          (normalizedStatus === 'DRAFT' || normalizedStatus === 'RETURNED_FOR_CHANGES') &&
+          canEdit &&
+          isOwnRequisition(req) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-9 text-sky-700 hover:bg-sky-50"
+            onClick={() => onSubmit(req.id)}
+            title="Soumettre"
+          >
+            Soumettre
+          </Button>
+        )}
+
+        {pending && canApprove && canReject && !isOwnRequisition(req) && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
+              onClick={() => handleApproveClick(req)}
+              title="Valider"
+            >
+              <Check className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
+              onClick={() => handleRejectClick(req, true)}
+              title="Renvoyer pour correction"
+            >
+              <Edit2 className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 text-red-500 hover:text-red-600 hover:bg-red-50"
+              onClick={() => handleRejectClick(req, false)}
+              title="Refuser"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </>
+        )}
+
+        {normalizedStatus === 'APPROVED' && canCreateOrder && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+            onClick={() => onCreateOrder(req)}
+            title="Créer Bon de Commande"
+          >
+            <ShoppingCart className="h-4 w-4" />
+          </Button>
+        )}
+
+        {canEdit && ['DRAFT', 'RETURNED_FOR_CHANGES'].includes(normalizedStatus) && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9"
+            onClick={() => onEdit(req)}
+            title="Modifier"
+          >
+            <Edit2 className="h-4 w-4" />
+          </Button>
+        )}
+
+        {canDelete && normalizedStatus === 'DRAFT' && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9"
+            onClick={() => setDeleteTarget(req)}
+            title="Supprimer"
+          >
+            <Trash2 className="h-4 w-4 text-destructive" />
+          </Button>
+        )}
+      </div>
+    );
+  };
+
   return (
     <>
       <Card>
@@ -378,8 +479,75 @@ export const RequisitionsList = ({
             </div>
           )}
 
-          {/* Table */}
-          <div className="rounded-md border">
+          {/* Mobile cards (< md) */}
+          <div className="space-y-2.5 md:hidden">
+            {filtered.length === 0 ? (
+              <div className="rounded-md border py-10 text-center text-sm text-muted-foreground">
+                Aucune demande trouvée
+              </div>
+            ) : (
+              filtered.map((req) => {
+                const { meta } = parseRequisitionMeta(req.notes);
+                const isUrgent = req.urgency === 'critical' || req.urgency === 'high';
+                const pending = isRequisitionPending(req.status);
+                return (
+                  <div
+                    key={req.id}
+                    className={cn(
+                      'rounded-xl border p-3.5 space-y-2.5',
+                      isUrgent && req.status === 'pending_approval' ? 'bg-red-50/40 border-red-200' : 'bg-card',
+                    )}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      {onApproveMany && isApprovable(req) && (
+                        <Checkbox
+                          className="mt-1"
+                          checked={selectedIds.has(req.id)}
+                          onCheckedChange={() => toggleSelected(req.id)}
+                          aria-label={`Sélectionner ${req.requisition_number}`}
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => onView(req)}
+                            className="font-mono text-sm font-semibold text-primary hover:underline underline-offset-2"
+                          >
+                            {req.requisition_number}
+                          </button>
+                          <Badge className={cn(urgencyColors[req.urgency], 'text-white text-xs')}>
+                            {urgencyLabels[req.urgency]}
+                          </Badge>
+                          <Badge className={cn(requisitionStatusColors[req.status] || 'bg-gray-500', 'text-white text-xs')}>
+                            {requisitionStatusLabels[req.status] || req.status}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-sm font-medium truncate">{req.material_name} · {req.quantity} {req.unit}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {req.requester_name} · {format(new Date(req.created_at), 'dd/MM/yyyy', { locale: fr })}
+                          {meta.desiredDate ? ` · Souhaitée ${format(new Date(meta.desiredDate), 'dd/MM/yyyy', { locale: fr })}` : ''}
+                          {meta.site ? ` · ${meta.site}` : ''}
+                        </p>
+                        {pending && (
+                          <p className="mt-0.5 text-xs text-amber-700">
+                            Circuit {getSignedApprovals(req).length}/{Math.max(getRequiredSteps(req).length, 1)}
+                            {getNextStep(req) ? ` · ${getNextStep(req)!.label}` : ''}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="border-t pt-2">
+                      {renderRequisitionActions(req)}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table (>= md) */}
+          <div className="hidden md:block rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -484,108 +652,7 @@ export const RequisitionsList = ({
                           )}
                         </TableCell>
                         <TableCell>
-                          <div className="flex justify-end gap-1">
-                            {/* View */}
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => onView(req)}
-                              title="Voir détail"
-                              className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                            >
-                              <Eye className="h-4 w-4" />
-                            </Button>
-
-                            {/* Submit draft */}
-                            {onSubmit &&
-                              (normalizeRequisitionStatus(req.status) === 'DRAFT' ||
-                                normalizeRequisitionStatus(req.status) === 'RETURNED_FOR_CHANGES') &&
-                              canEdit &&
-                              isOwnRequisition(req) && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-9 text-sky-700 hover:bg-sky-50"
-                                onClick={() => onSubmit(req.id)}
-                                title="Soumettre"
-                              >
-                                Soumettre
-                              </Button>
-                            )}
-
-                            {/* Approve / Reject — RG-VAL-02 : pas de validation de sa propre DA */}
-                            {isRequisitionPending(req.status) && canApprove && canReject && !isOwnRequisition(req) && (
-                              <>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-9 w-9 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
-                                  onClick={() => handleApproveClick(req)}
-                                  title="Valider"
-                                >
-                                  <Check className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-9 w-9 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
-                                  onClick={() => handleRejectClick(req, true)}
-                                  title="Renvoyer pour correction"
-                                >
-                                  <Edit2 className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-9 w-9 text-red-500 hover:text-red-600 hover:bg-red-50"
-                                  onClick={() => handleRejectClick(req, false)}
-                                  title="Refuser"
-                                >
-                                  <X className="h-4 w-4" />
-                                </Button>
-                              </>
-                            )}
-
-                            {/* Create BC */}
-                            {normalizeRequisitionStatus(req.status) === 'APPROVED' && canCreateOrder && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-9 w-9 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                                onClick={() => onCreateOrder(req)}
-                                title="Créer Bon de Commande"
-                              >
-                                <ShoppingCart className="h-4 w-4" />
-                              </Button>
-                            )}
-
-                            {/* Edit — only draft / returned */}
-                            {canEdit &&
-                              ['DRAFT', 'RETURNED_FOR_CHANGES'].includes(normalizeRequisitionStatus(req.status)) && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-9 w-9"
-                                onClick={() => onEdit(req)}
-                                title="Modifier"
-                              >
-                                <Edit2 className="h-4 w-4" />
-                              </Button>
-                            )}
-
-                            {/* Delete — only draft */}
-                            {canDelete && normalizeRequisitionStatus(req.status) === 'DRAFT' && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-9 w-9"
-                                onClick={() => setDeleteTarget(req)}
-                                title="Supprimer"
-                              >
-                                <Trash2 className="h-4 w-4 text-destructive" />
-                              </Button>
-                            )}
-                          </div>
+                          {renderRequisitionActions(req)}
                         </TableCell>
                       </TableRow>
                     );

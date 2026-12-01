@@ -675,6 +675,20 @@ export class ReceptionsService {
     }));
   }
 
+  async listReceptionStockMovements(receptionId: string) {
+    if (!receptionId) {
+      throw badRequest("RECEPTION_REQUIRED", "receptionId is required.");
+    }
+    const lots = await loadReceptionLots(receptionId);
+    const lotIds = lots.map((lot: Record<string, unknown>) => String(lot.id || "")).filter(Boolean);
+    const filter = lotIds.length > 0
+      ? { $or: [{ reception_id: receptionId }, { reception_lot_id: { $in: lotIds } }] }
+      : { reception_id: receptionId };
+    return sanitizeDocument(
+      await ReceptionStockMovements().find(filter).sort({ created_at: -1 }).lean().exec(),
+    );
+  }
+
   async listQcInspections(receptionId: string) {
     if (!receptionId) {
       throw badRequest("RECEPTION_REQUIRED", "receptionId is required.");

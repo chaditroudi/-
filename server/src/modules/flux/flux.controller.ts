@@ -6,6 +6,15 @@ import { getCollectionModel, sanitizeDocument } from "../../db/dynamic-model.js"
 import { prepareInsertDocument } from "../../db/defaults.js";
 import { notFound } from "../../core/app-error.js";
 
+const cleanFluxPatch = (body: Record<string, unknown>, extraOmit: string[] = []) => {
+  const blocked = new Set(["_id", "id", "created_at", "created_by", ...extraOmit]);
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body || {})) {
+    if (!blocked.has(key) && !key.startsWith("$")) clean[key] = value;
+  }
+  return clean;
+};
+
 @Controller("api/flux")
 @UseGuards(RequireAuthGuard)
 export class FluxController {
@@ -31,7 +40,10 @@ export class FluxController {
       .find(filter)
       .sort({ started_at: -1 });
 
-    if (limit) query.limit(Number(limit));
+    const parsedLimit = Number(limit);
+    if (Number.isFinite(parsedLimit) && parsedLimit > 0) {
+      query.limit(Math.min(Math.trunc(parsedLimit), 500));
+    }
 
     const raw = await query.lean().exec();
     return { data: sanitizeDocument(raw) };
@@ -40,7 +52,7 @@ export class FluxController {
   @Post("runs")
   @Roles(...PRODUCTION_ROLES)
   async createRun(@Body() body: Record<string, unknown>) {
-    const doc = await prepareInsertDocument("flux_runs", body);
+    const doc = await prepareInsertDocument("flux_runs", cleanFluxPatch(body));
     await getCollectionModel("flux_runs").create([doc]);
     return { data: sanitizeDocument(doc) };
   }
@@ -49,9 +61,7 @@ export class FluxController {
   @Roles(...PRODUCTION_ROLES)
   async updateRun(@Param("id") id: string, @Body() body: Record<string, unknown>) {
     const now = new Date().toISOString();
-    const update: Record<string, unknown> = { ...body, updated_at: now };
-    delete update.id;
-    delete update.created_at;
+    const update: Record<string, unknown> = { ...cleanFluxPatch(body), updated_at: now };
 
     const raw = await getCollectionModel("flux_runs")
       .findOneAndUpdate({ id }, { $set: update }, { returnDocument: "after" })
@@ -100,9 +110,7 @@ export class FluxController {
 
       if (existing) {
         const now = new Date().toISOString();
-        const update: Record<string, unknown> = { ...body, updated_at: now };
-        delete update.id;
-        delete update.created_at;
+        const update: Record<string, unknown> = { ...cleanFluxPatch(body), updated_at: now };
         const updated = await getCollectionModel("haccp_states")
           .findOneAndUpdate({ ccp_code: ccpCode }, { $set: update }, { returnDocument: "after" })
           .lean()
@@ -111,7 +119,7 @@ export class FluxController {
       }
     }
 
-    const doc = await prepareInsertDocument("haccp_states", body);
+    const doc = await prepareInsertDocument("haccp_states", cleanFluxPatch(body));
     await getCollectionModel("haccp_states").create([doc]);
     return { data: sanitizeDocument(doc) };
   }
@@ -120,9 +128,7 @@ export class FluxController {
   @Roles(...BATCH_WRITE_ROLES)
   async updateHaccpState(@Param("id") id: string, @Body() body: Record<string, unknown>) {
     const now = new Date().toISOString();
-    const update: Record<string, unknown> = { ...body, updated_at: now };
-    delete update.id;
-    delete update.created_at;
+    const update: Record<string, unknown> = { ...cleanFluxPatch(body), updated_at: now };
 
     const raw = await getCollectionModel("haccp_states")
       .findOneAndUpdate({ id }, { $set: update }, { returnDocument: "after" })

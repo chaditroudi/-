@@ -105,7 +105,7 @@ export const OfflineSyncStatus = () => {
 
   return (
     <div
-      className={`fixed inset-x-4 top-14 z-[100] flex md:inset-x-auto md:bottom-4 md:left-[248px] md:top-auto md:max-w-sm items-center gap-3 rounded-xl border px-4 py-3 text-sm backdrop-blur ${
+      className={`fixed inset-x-4 top-16 z-[100] flex above-dock md:inset-x-auto md:start-5 md:top-auto md:mb-3 md:max-w-sm items-center gap-3 rounded-xl border px-4 py-3 text-sm backdrop-blur ${
         !online || needsLogin
           ? 'border-warning/40 bg-sand text-foreground'
           : 'bg-background/95 shadow-lg'

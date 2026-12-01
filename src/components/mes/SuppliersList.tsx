@@ -1,10 +1,19 @@
-import { toast as reportActionFailure } from 'sonner';
 import { useMemo, useState } from 'react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Plus, Search, Edit2, Trash2, AlertTriangle, Eye } from 'lucide-react';
 import { toast } from 'sonner';
 import { Supplier } from '@/types/mes';
@@ -121,24 +130,40 @@ export const SuppliersList = ({ suppliers, canManage = true }: SuppliersListProp
     setDialogOpen(true);
   };
 
-  const handleDelete = async (supplier: Supplier) => {
-    if (!confirm(`Supprimer la fiche « ${supplier.name} » ?`)) return;
+  const [pendingAction, setPendingAction] = useState<{ supplier: Supplier; mode: 'confirm_delete' | 'has_receptions' } | null>(null);
+
+  const handleDelete = (supplier: Supplier) => {
+    setPendingAction({ supplier, mode: 'confirm_delete' });
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingAction) return;
+    const target = pendingAction.supplier;
     try {
-      const check = await suppliersApi.receptionCheck(supplier.id);
+      const check = await suppliersApi.receptionCheck(target.id);
       if (check.hasReceptions) {
-        const archiveInstead = confirm(
-          'Ce fournisseur a déjà des réceptions. Suppression refusée — archiver ou bloquer à la place ?\n\nOK = archiver, Annuler = bloquer.',
-        );
-        if (archiveInstead) {
-          await archiveMutation.mutateAsync(supplier.id);
-        } else {
-          await blockMutation.mutateAsync(supplier.id, 'Suppression refusée : réceptions existantes');
-        }
+        setPendingAction({ supplier: target, mode: 'has_receptions' });
         return;
       }
-      await deleteMutation.mutateAsync(supplier.id);
+      await deleteMutation.mutateAsync(target.id);
+      setPendingAction(null);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Suppression impossible');
+    }
+  };
+
+  const handleAlternativeDelete = async (action: 'archive' | 'block') => {
+    if (!pendingAction) return;
+    const target = pendingAction.supplier;
+    try {
+      if (action === 'archive') {
+        await archiveMutation.mutateAsync(target.id);
+      } else {
+        await blockMutation.mutateAsync(target.id, 'Suppression refusée : réceptions existantes');
+      }
+      setPendingAction(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Action impossible');
     }
   };
 
@@ -345,6 +370,45 @@ export const SuppliersList = ({ suppliers, canManage = true }: SuppliersListProp
         onOpenChange={setSheetOpen}
         onEdit={(s) => { setSheetOpen(false); handleEdit(s); }}
       />
+
+      <AlertDialog open={Boolean(pendingAction)} onOpenChange={(open) => { if (!open) setPendingAction(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingAction?.mode === 'has_receptions'
+                ? 'Suppression impossible — réceptions existantes'
+                : `Supprimer « ${pendingAction?.supplier.name ?? ''} » ?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingAction?.mode === 'has_receptions'
+                ? 'Ce fournisseur a déjà des réceptions enregistrées. Vous pouvez l’archiver ou le bloquer à la place.'
+                : 'Cette action supprimera la fiche fournisseur si aucune réception ne lui est rattachée.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuler</AlertDialogCancel>
+            {pendingAction?.mode === 'has_receptions' ? (
+              <>
+                <Button variant="outline" onClick={() => void handleAlternativeDelete('block')}>
+                  Bloquer
+                </Button>
+                <AlertDialogAction onClick={() => void handleAlternativeDelete('archive')}>
+                  Archiver
+                </AlertDialogAction>
+              </>
+            ) : (
+              <AlertDialogAction
+                onClick={(e) => {
+                  e.preventDefault();
+                  void confirmDelete();
+                }}
+              >
+                Supprimer
+              </AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 };

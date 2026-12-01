@@ -7,11 +7,13 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from "@nestjs/common";
 
 import { Roles } from "../../nest/route-metadata.js";
 import { RequireAuthGuard, RolesGuard } from "../../nest/route-guards.js";
+import { QUALITY_ROLES } from "../../middleware/authorization.js";
 import { publishRealtimeDbChange } from "../realtime/realtime.bus.js";
 import { PackagingService } from "./packaging.service.js";
 
@@ -22,6 +24,13 @@ const PACKAGING_ROLES = [
   "responsable_qualite",
   "resp_qualite_haccp",
   "responsable_stock",
+  "admin",
+  "direction",
+];
+
+const LABEL_APPROVAL_ROLES = [
+  "responsable_production",
+  ...QUALITY_ROLES,
   "admin",
   "direction",
 ];
@@ -112,9 +121,10 @@ export class PackagingController {
   }
 
   @Post("label-templates/:id/approve")
-  @Roles(...PACKAGING_ROLES)
-  async approveLabelTemplate(@Param("id") id: string, @Body() body: any) {
-    const data = await this.packagingService.approveLabelTemplate(id, body?.approved_by);
+  @Roles(...LABEL_APPROVAL_ROLES)
+  async approveLabelTemplate(@Param("id") id: string, @Req() req: any) {
+    const approvedBy = String(req?.auth?.user?.id || req?.auth?.user?.email || "").trim();
+    const data = await this.packagingService.approveLabelTemplate(id, approvedBy);
     publishRealtimeDbChange({
       type: "label_template_approved",
       table: "label_templates",

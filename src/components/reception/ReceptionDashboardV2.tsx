@@ -475,11 +475,12 @@ export const ReceptionDashboardV2 = ({
       return;
     }
     const target = initialView === 'tablet' ? 'today' : initialView;
-    if (VALID_SUB_TABS.includes(target as SubTab)) {
+    if (VALID_SUB_TABS.includes(target as SubTab) && target !== subTab) {
       setWorkspace(null);
-      updateSubTab(target as SubTab);
+      setSubTab(target as SubTab);
+      ss.set('rdv2-subtab', target);
     }
-  }, [initialView, updateSubTab, permissions.canRegister]);
+  }, [initialView, permissions.canRegister, subTab]);
 
   const todayStart = useMemo(startOfToday, []);
   const todayQuery = useSearchReceptionsQuery({ from: todayStart, limit: 100 });
@@ -541,7 +542,9 @@ export const ReceptionDashboardV2 = ({
     <div className="mx-auto w-full max-w-6xl space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h2 className="font-display text-3xl font-semibold leading-tight">{t('receptionList.title')}</h2>
+          <h2 className="font-display text-3xl font-semibold leading-tight">
+            {subTab === 'qc' && !canManageReception ? t('dock.qc') : t('receptionList.title')}
+          </h2>
           <p className="text-muted-foreground">{t('receptionList.subtitle')}</p>
         </div>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
@@ -560,12 +563,14 @@ export const ReceptionDashboardV2 = ({
         </div>
       </header>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat label={t('receptionList.stat.today')} value={todayPage ? todayRows.length : null} />
-        <Stat label={t('receptionList.stat.drafts')} value={drafts.length} />
-        <Stat label={t('receptionList.stat.waitingQc')} value={known(awaitingQcCount)} tone="attention" />
-        <Stat label={t('receptionList.stat.blocked')} value={known(blockedCount)} tone="attention" />
-      </div>
+      {subTab !== 'qc' && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Stat label={t('receptionList.stat.today')} value={todayPage ? todayRows.length : null} />
+          <Stat label={t('receptionList.stat.drafts')} value={drafts.length} />
+          <Stat label={t('receptionList.stat.waitingQc')} value={known(awaitingQcCount)} tone="attention" />
+          <Stat label={t('receptionList.stat.blocked')} value={known(blockedCount)} tone="attention" />
+        </div>
+      )}
 
       {todayNotices.length > 0 && (
         <button

@@ -556,13 +556,31 @@ export class P2PService {
   async markPaid(invoiceId: string, paymentRef: string, by: string) {
     if (!paymentRef) throw badRequest("PAYMENT_REF_REQUIRED", "paymentRef requis.");
     if (!by) throw badRequest("BY_REQUIRED", "by requis.");
+    const invoice = await this.getInvoiceById(invoiceId);
+    const currentStatus = String(invoice.status || "");
+    if (currentStatus !== "BON_A_PAYER") {
+      throw badRequest(
+        "INVALID_INVOICE_STATUS",
+        `La facture doit être en statut BON_A_PAYER pour être payée (actuel : ${currentStatus || "inconnu"}).`,
+      );
+    }
     const now = new Date().toISOString();
-    return this.updateInvoice(invoiceId, {
-      status: "PAYEE",
-      payment_reference: paymentRef,
-      paid_at: now,
-      paid_by: by,
-    });
+    const claimed = await SupplierInvoices().updateOne(
+      { id: invoiceId, status: "BON_A_PAYER" },
+      {
+        $set: {
+          status: "PAYEE",
+          payment_reference: paymentRef,
+          paid_at: now,
+          paid_by: by,
+          updated_at: now,
+        },
+      },
+    ).exec();
+    if (Number(claimed.modifiedCount || 0) !== 1) {
+      throw badRequest("INVOICE_STATUS_CONFLICT", "Le statut de la facture a déjà changé.");
+    }
+    return this.getInvoiceById(invoiceId);
   }
 
   // ── Supplier Certificates ─────────────────────────────────────────────────────

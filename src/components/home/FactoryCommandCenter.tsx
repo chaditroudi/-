@@ -29,7 +29,6 @@ import { getSseConnection } from '@/lib/sseClient';
 import { describeRealtime, getRealtimeStatus, subscribeRealtimeStatus } from '@/lib/realtimeStatus';
 import { useBranding } from '@/hooks/useBranding';
 import { useOnline } from '@/hooks/useOnline';
-import { SummaryStrip } from '@/components/shared/SummaryStrip';
 
 // ── Formatters ─────────────────────────────────────────────────────────────────
 
@@ -71,35 +70,32 @@ interface NodeProps {
   colorGlow: string;
 }
 
-const ProcessNode = ({ label, Icon, count, subtext, isActive, colorText, colorBorder, colorGlow }: NodeProps) => (
+const ProcessNode = ({ label, Icon, count, subtext, isActive, colorText, colorBorder }: NodeProps) => (
   <div className="flex flex-col items-center gap-2.5 shrink-0">
     <div className={cn(
-      'relative h-14 w-14 rounded-full border-2 flex items-center justify-center transition-all duration-700',
+      'relative h-14 w-14 rounded-full border-2 flex items-center justify-center transition-colors duration-300',
       isActive
-        ? cn('bg-slate-800', colorBorder, 'shadow-[0_0_20px_rgba(0,0,0,0.5)]', colorGlow)
-        : 'border-slate-700/60 bg-slate-900',
+        ? cn('bg-accent', colorBorder)
+        : 'border-border bg-secondary',
     )}>
-      {isActive && (
-        <span className={cn('absolute inset-[-3px] rounded-full border hidden opacity-30', colorBorder)} />
-      )}
-      <Icon className={cn('h-6 w-6 transition-colors duration-500', isActive ? colorText : 'text-slate-300')} />
+      <Icon className={cn('h-6 w-6 transition-colors duration-300', isActive ? colorText : 'text-muted-foreground')} />
       {isActive && count > 0 && (
         <span className={cn(
-          'absolute -top-1.5 -end-1.5 h-5 w-5 rounded-full text-xs font-bold flex items-center justify-center bg-slate-950',
-          'border-2', colorBorder, colorText,
+          'absolute -top-1.5 -end-1.5 h-5 w-5 rounded-full text-xs font-bold flex items-center justify-center bg-card border-2',
+          colorBorder, colorText,
         )}>
           {count}
         </span>
       )}
     </div>
     <div className="text-center">
-      <p className={cn('text-xs font-bold uppercase transition-colors duration-500',
-        isActive ? colorText : 'text-slate-300'
+      <p className={cn('text-xs font-semibold transition-colors duration-300',
+        isActive ? colorText : 'text-foreground'
       )}>
         {label}
       </p>
       {subtext && (
-        <p className={cn('text-xs tabular-nums mt-0.5', isActive ? 'text-slate-400' : 'text-slate-300')}>
+        <p className="text-xs tabular-nums mt-0.5 text-muted-foreground">
           {subtext}
         </p>
       )}
@@ -111,7 +107,7 @@ const ProcessNode = ({ label, Icon, count, subtext, isActive, colorText, colorBo
 
 const FlowLine = ({ active }: { active: boolean }) => (
   <div className="flex min-w-[20px] flex-1 items-center justify-center px-1 pb-[3.25rem]">
-    <div className={cn('h-px w-full', active ? 'bg-emerald-500' : 'bg-slate-800')} />
+    <div className={cn('h-0.5 w-full rounded-full', active ? 'bg-primary' : 'bg-border')} />
   </div>
 );
 
@@ -128,18 +124,17 @@ interface KpiProps {
 
 const KpiCard = ({ label, value, sub, icon, accent, glow }: KpiProps) => (
   <div className={cn(
-    'rounded-xl border bg-slate-900/80 p-4 flex flex-col gap-2 relative overflow-hidden',
-    glow ? 'border-slate-600' : 'border-slate-800',
+    'rounded-2xl border bg-card p-4 flex flex-col gap-2 relative overflow-hidden shadow-sm',
+    glow ? 'border-primary/40' : 'border-border',
   )}>
-    <div className={cn('absolute inset-0 opacity-5 rounded-xl', accent)} />
-    <div className="flex items-center justify-between">
-      <span className="text-xs font-semibold text-slate-300">{label}</span>
-      <span className={cn('h-8 w-8 rounded-lg flex items-center justify-center', accent + '/20')}>
-        <span className={cn('text-current', accent.replace('bg-', 'text-'))}>{icon}</span>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-xs font-semibold text-muted-foreground">{label}</span>
+      <span className={cn('h-8 w-8 rounded-lg flex items-center justify-center bg-accent', accent.replace('bg-', 'text-'))}>
+        {icon}
       </span>
     </div>
-    <p className="text-2xl font-black tabular-nums text-white leading-none">{value}</p>
-    {sub && <p className="text-xs text-slate-300">{sub}</p>}
+    <p className="font-display text-2xl font-bold tabular-nums text-foreground leading-none">{value}</p>
+    {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
   </div>
 );
 
@@ -148,15 +143,15 @@ const KpiCard = ({ label, value, sub, icon, accent, glow }: KpiProps) => (
 const YieldRow = ({ label, kgIn, yieldPct, colorClass }: { label: string; kgIn: number; yieldPct: number; colorClass: string }) => (
   <div className="space-y-1">
     <div className="flex items-center justify-between text-xs">
-      <span className="text-slate-400">{label}</span>
+      <span className="font-medium text-foreground">{label}</span>
       <div className="flex items-center gap-3">
-        <span className="text-slate-300 tabular-nums">{fmtKg(kgIn)}</span>
-        <span className={cn('font-bold tabular-nums', colorClass)}>{kgIn > 0 && yieldPct > 0 ? fmtPct(yieldPct) : "Non mesuré"}</span>
+        <span className="text-muted-foreground tabular-nums">{fmtKg(kgIn)}</span>
+        <span className={cn('font-semibold tabular-nums', colorClass)}>{kgIn > 0 && yieldPct > 0 ? fmtPct(yieldPct) : "Non mesuré"}</span>
       </div>
     </div>
-    <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+    <div className="h-2 rounded-full bg-secondary overflow-hidden">
       <div
-        className={cn('h-full rounded-full transition-all duration-1000', colorClass.replace('text-', 'bg-'))}
+        className={cn('h-full rounded-full transition-all duration-700', colorClass.replace('text-', 'bg-'))}
         style={{ width: kgIn > 0 && yieldPct > 0 ? `${Math.min(yieldPct, 100)}%` : "0%" }}
       />
     </div>
@@ -224,9 +219,9 @@ export const FactoryCommandCenter = () => {
       count: rec?.today ?? 0,
       subtext: fmtKg(rec?.kgToday),
       isActive: (rec?.today ?? 0) > 0,
-      colorText: 'text-sky-400',
-      colorBorder: 'border-sky-500',
-      colorGlow: 'shadow-sky-500/30',
+      colorText: 'text-info',
+      colorBorder: 'border-info',
+      colorGlow: '',
     },
     {
       label: 'Fumigation',
@@ -234,9 +229,9 @@ export const FactoryCommandCenter = () => {
       count: active?.fumigation ?? 0,
       subtext: fmtKg(today?.fumKgIn),
       isActive: (active?.fumigation ?? 0) > 0,
-      colorText: 'text-violet-400',
-      colorBorder: 'border-violet-500',
-      colorGlow: 'shadow-violet-500/30',
+      colorText: 'text-primary',
+      colorBorder: 'border-primary',
+      colorGlow: '',
     },
     {
       label: 'Nettoyage',
@@ -244,9 +239,9 @@ export const FactoryCommandCenter = () => {
       count: active?.nettoyage ?? 0,
       subtext: fmtKg(today?.netKgIn),
       isActive: (active?.nettoyage ?? 0) > 0,
-      colorText: 'text-cyan-400',
-      colorBorder: 'border-cyan-500',
-      colorGlow: 'shadow-cyan-500/30',
+      colorText: 'text-info',
+      colorBorder: 'border-info',
+      colorGlow: '',
     },
     {
       label: 'Hydratation',
@@ -254,9 +249,9 @@ export const FactoryCommandCenter = () => {
       count: active?.hydratation ?? 0,
       subtext: fmtKg(today?.hydKgIn),
       isActive: (active?.hydratation ?? 0) > 0,
-      colorText: 'text-teal-400',
-      colorBorder: 'border-teal-500',
-      colorGlow: 'shadow-teal-500/30',
+      colorText: 'text-primary',
+      colorBorder: 'border-primary',
+      colorGlow: '',
     },
     {
       label: 'Triage',
@@ -264,9 +259,9 @@ export const FactoryCommandCenter = () => {
       count: active?.triage ?? 0,
       subtext: fmtKg(today?.triKgIn),
       isActive: (active?.triage ?? 0) > 0,
-      colorText: 'text-amber-400',
-      colorBorder: 'border-amber-500',
-      colorGlow: 'shadow-amber-500/30',
+      colorText: 'text-warning',
+      colorBorder: 'border-warning',
+      colorGlow: '',
     },
     {
       label: 'Conditionnement',
@@ -274,9 +269,9 @@ export const FactoryCommandCenter = () => {
       count: active?.packaging ?? 0,
       subtext: today?.pkgUnits ? `${fmtN(today.pkgUnits)} u.` : undefined,
       isActive: (active?.packaging ?? 0) > 0,
-      colorText: 'text-orange-400',
-      colorBorder: 'border-orange-500',
-      colorGlow: 'shadow-orange-500/30',
+      colorText: 'text-primary',
+      colorBorder: 'border-primary',
+      colorGlow: '',
     },
     {
       label: 'Expédition',
@@ -284,9 +279,9 @@ export const FactoryCommandCenter = () => {
       count: 0,
       subtext: undefined,
       isActive: false,
-      colorText: 'text-emerald-400',
-      colorBorder: 'border-emerald-500',
-      colorGlow: 'shadow-emerald-500/30',
+      colorText: 'text-success',
+      colorBorder: 'border-success',
+      colorGlow: '',
     },
   ];
 
@@ -303,53 +298,39 @@ export const FactoryCommandCenter = () => {
   return (
     <>
       <div className={cn(
-        'flex flex-col gap-0 overflow-hidden rounded-lg bg-slate-950 text-white',
-        isFs ? 'fixed inset-0 z-[9999] rounded-none' : 'min-h-[calc(100vh-7rem)]',
+        'flex flex-col gap-5',
+        isFs && 'fixed inset-0 z-[9999] overflow-auto bg-background p-6',
       )}>
-
-        <div className="shrink-0 border-b border-slate-800 px-4 py-3 sm:px-5">
-          <SummaryStrip
-            className="border-slate-700 bg-slate-800 [&_div]:bg-slate-900 [&_dt]:text-slate-400 [&_dd]:text-white"
-            items={[
-              { label: 'Réceptions du jour', value: fmtN(rec?.today), helper: fmtKg(rec?.kgToday) },
-              { label: 'Fumigation', value: fmtN(active?.fumigation), helper: fmtKg(today?.fumKgIn) },
-              { label: 'Nettoyage', value: fmtN(active?.nettoyage) },
-              { label: 'Triage', value: fmtN(active?.triage) },
-              { label: 'Alertes', value: fmtN(totalAlerts), tone: totalAlerts > 0 ? 'bad' : 'default' },
-            ]}
-          />
-        </div>
-
         {/* ── Top bar ──────────────────────────────────────────────────────── */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-4">
-            <div className="h-9 w-9 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
-              <Activity className="h-5 w-5 text-emerald-400" />
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-card px-5 py-4 shadow-sm">
+          <div className="flex items-center gap-3.5">
+            <div className="h-10 w-10 rounded-xl bg-accent border border-primary/20 flex items-center justify-center">
+              <Activity className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <p className="text-xs font-bold text-slate-300">{footprint || companyName}</p>
-              <p className="text-base font-bold text-white leading-tight">Centre de Commande Usine</p>
+              <p className="text-xs font-semibold text-primary">{footprint || companyName}</p>
+              <h2 className="font-display text-xl font-bold text-foreground leading-tight">Centre de Commande Usine</h2>
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4">
             <div className={cn(
-              'flex items-center gap-2 rounded-md border px-3 py-1.5',
-              link?.tone === 'good' ? 'border-emerald-500/30 bg-emerald-500/10' : 'border-amber-500/30 bg-amber-500/10',
+              'flex items-center gap-2 rounded-full border px-3 py-1.5',
+              link?.tone === 'good' ? 'border-primary/30 bg-accent text-accent-foreground' : 'border-warning/40 bg-sand text-sand-foreground',
             )}>
               <span className={cn(
                 'h-2 w-2 rounded-full',
-                link?.tone === 'good' ? 'bg-emerald-400' : link?.tone === 'bad' ? 'bg-red-400' : 'bg-amber-400',
+                link?.tone === 'good' ? 'bg-primary' : link?.tone === 'bad' ? 'bg-destructive' : 'bg-warning',
               )} />
-              <span className="text-xs font-bold text-slate-200">{link?.label ?? 'Flux non démarré'}</span>
+              <span className="text-xs font-semibold">{link?.label ?? 'Flux non démarré'}</span>
             </div>
 
             {/* Clock */}
             <div className="text-end hidden sm:block">
-              <p className="text-xl font-mono font-bold text-white tabular-nums">
+              <p className="text-lg font-mono font-bold text-foreground tabular-nums">
                 {clock.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </p>
-              <p className="text-xs text-slate-300 capitalize">
+              <p className="text-xs text-muted-foreground capitalize">
                 {clock.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}
               </p>
             </div>
@@ -358,20 +339,22 @@ export const FactoryCommandCenter = () => {
             <div className="flex items-center gap-1.5">
               <Button
                 size="icon"
-                variant="ghost"
-                className="h-9 w-9 text-slate-300 hover:text-white hover:bg-slate-800"
+                variant="outline"
+                className="h-10 w-10 rounded-full"
                 onClick={() => void refetch()}
                 disabled={isFetching}
                 title="Actualiser"
+                aria-label="Actualiser"
               >
                 <RefreshCw className={cn('h-4 w-4', isFetching && 'animate-spin')} />
               </Button>
               <Button
                 size="icon"
-                variant="ghost"
-                className="h-9 w-9 text-slate-300 hover:text-white hover:bg-slate-800"
+                variant="outline"
+                className="h-10 w-10 rounded-full"
                 onClick={toggleFs}
                 title={isFs ? 'Quitter le plein écran' : 'Plein écran'}
+                aria-label={isFs ? 'Quitter le plein écran' : 'Plein écran'}
               >
                 {isFs ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
               </Button>
@@ -381,32 +364,32 @@ export const FactoryCommandCenter = () => {
 
         {/* ── Alert banner ─────────────────────────────────────────────────── */}
         {(critiques + urgences) > 0 && (
-          <div className="flex items-center gap-3 px-5 py-2.5 bg-red-950/60 border-b border-red-800/50 shrink-0">
-            <AlertTriangle className="h-4 w-4 text-red-300 shrink-0 animate-pulse" />
-            <span className="text-sm font-semibold text-red-300">
+          <div className="flex items-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/10 px-5 py-3">
+            <AlertTriangle className="h-4 w-4 text-destructive shrink-0" />
+            <span className="text-sm font-semibold text-destructive">
               {urgences > 0 ? `${urgences} URGENCE${urgences > 1 ? 'S' : ''} · ` : ''}
               {critiques > 0 ? `${critiques} alerte${critiques > 1 ? 's' : ''} critique${critiques > 1 ? 's' : ''}` : ''}
             </span>
             {warnings > 0 && (
-              <span className="text-xs text-amber-400 ms-1">· {warnings} avertissement{warnings > 1 ? 's' : ''}</span>
+              <span className="text-xs text-sand-foreground ms-1">· {warnings} avertissement{warnings > 1 ? 's' : ''}</span>
             )}
           </div>
         )}
         {(critiques + urgences) === 0 && warnings > 0 && (
-          <div className="flex items-center gap-3 px-5 py-2 bg-amber-950/40 border-b border-amber-800/40 shrink-0">
-            <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-            <span className="text-xs text-amber-300">{warnings} avertissement{warnings > 1 ? 's' : ''} actif{warnings > 1 ? 's' : ''}</span>
+          <div className="flex items-center gap-3 rounded-2xl border border-warning/40 bg-sand px-5 py-2.5">
+            <AlertTriangle className="h-4 w-4 text-sand-foreground shrink-0" />
+            <span className="text-xs font-medium text-sand-foreground">{warnings} avertissement{warnings > 1 ? 's' : ''} actif{warnings > 1 ? 's' : ''}</span>
           </div>
         )}
 
-        <div className="flex-1 overflow-auto p-5 space-y-5">
+        <div className="space-y-5">
 
           {/* ── Process flow ───────────────────────────────────────────────── */}
-          <div className="bg-slate-900/60 rounded-xl border border-slate-800 p-5">
+          <div className="bg-card rounded-2xl border p-5 shadow-sm">
             <div className="flex items-center gap-2 mb-5">
-              <span className="text-xs font-bold text-slate-300">Flux de production</span>
+              <span className="text-sm font-semibold text-foreground">Flux de production</span>
               {lf && (
-                <span className="text-xs text-slate-300">
+                <span className="text-xs text-muted-foreground">
                   · {active?.total ?? 0} processus actif{(active?.total ?? 0) !== 1 ? 's' : ''}
                 </span>
               )}
@@ -431,7 +414,7 @@ export const FactoryCommandCenter = () => {
               value={fmtKg(today?.totalKgProcessed)}
               sub={today?.avgYield ? `Rapport indicatif : ${fmtPct(today.avgYield)}` : undefined}
               icon={<BarChart3 className="h-4 w-4" />}
-              accent="bg-emerald-500"
+              accent="bg-primary"
               glow={(today?.totalKgProcessed ?? 0) > 0}
             />
             <KpiCard
@@ -439,7 +422,7 @@ export const FactoryCommandCenter = () => {
               value={fmtN(active?.total)}
               sub={active?.packagingDetail?.length ? `${active.packagingDetail.length} ligne(s) conditionnement` : 'Aucune ligne active'}
               icon={<Activity className="h-4 w-4" />}
-              accent="bg-sky-500"
+              accent="bg-info"
               glow={(active?.total ?? 0) > 0}
             />
             <KpiCard
@@ -447,7 +430,7 @@ export const FactoryCommandCenter = () => {
               value={fmtN(rec?.today)}
               sub={rec?.accepted != null ? `${rec.accepted} accepté${rec.accepted !== 1 ? 'es' : 'e'} · ${fmtKg(rec.kgToday)}` : undefined}
               icon={<Truck className="h-4 w-4" />}
-              accent="bg-violet-500"
+              accent="bg-primary"
               glow={(rec?.today ?? 0) > 0}
             />
             <KpiCard
@@ -459,7 +442,7 @@ export const FactoryCommandCenter = () => {
                   ? `${warnings} avertissement${warnings > 1 ? 's' : ''}`
                   : 'Aucune alerte critique'}
               icon={<AlertTriangle className="h-4 w-4" />}
-              accent={critiques + urgences > 0 ? 'bg-red-500' : warnings > 0 ? 'bg-amber-500' : 'bg-slate-600'}
+              accent={critiques + urgences > 0 ? 'bg-destructive' : warnings > 0 ? 'bg-warning' : 'bg-muted-foreground'}
               glow={totalAlerts > 0}
             />
           </div>
@@ -468,41 +451,41 @@ export const FactoryCommandCenter = () => {
           <div className="grid lg:grid-cols-2 gap-4">
 
             {/* Active packaging lines */}
-            <div className="bg-slate-900/60 rounded-xl border border-slate-800 p-4 space-y-3">
+            <div className="bg-card rounded-2xl border p-4 space-y-3 shadow-sm">
               <div className="flex items-center gap-2">
-                <Package className="h-3.5 w-3.5 text-orange-400" />
-                <span className="text-xs font-bold text-slate-400">
+                <Package className="h-4 w-4 text-primary" />
+                <span className="text-sm font-semibold text-foreground">
                   Lignes conditionnement
                 </span>
                 {packagingDetail.length > 0 && (
-                  <span className="ms-auto text-xs px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-400 font-semibold border border-orange-500/20">
+                  <span className="ms-auto text-xs px-2.5 py-0.5 rounded-full bg-accent text-accent-foreground font-semibold border border-primary/20">
                     {packagingDetail.length} active{packagingDetail.length > 1 ? 's' : ''}
                   </span>
                 )}
               </div>
 
               {packagingDetail.length === 0 ? (
-                <p className="text-sm text-slate-300 py-4 text-center">Aucune ligne active en ce moment</p>
+                <p className="text-sm text-muted-foreground py-6 text-center">Aucune ligne active en ce moment</p>
               ) : (
                 <div className="space-y-2.5">
                   {packagingDetail.map((p) => {
                     const pct = p.target_units > 0 ? (p.produced_units / p.target_units) * 100 : 0;
                     return (
-                      <div key={p.id} className="space-y-1.5 p-3 rounded-lg bg-slate-800/60 border border-slate-700/50">
+                      <div key={p.id} className="space-y-1.5 p-3 rounded-xl bg-secondary border">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
-                            <span className="h-1.5 w-1.5 rounded-full bg-orange-400 animate-pulse" />
-                            <span className="text-xs font-mono font-semibold text-orange-300">{p.order_number}</span>
-                            {p.line && <span className="text-xs text-slate-300">· {p.line}</span>}
+                            <span className="h-2 w-2 rounded-full bg-primary" />
+                            <span className="text-xs font-mono font-semibold text-foreground">{p.order_number}</span>
+                            {p.line && <span className="text-xs text-muted-foreground">· {p.line}</span>}
                           </div>
-                          <div className="flex items-center gap-2 text-xs text-slate-400">
+                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
                             <span className="tabular-nums">{fmtN(p.produced_units)}/{fmtN(p.target_units)} u.</span>
-                            {p.started_at && <span className="text-slate-300">{elapsed(p.started_at)}</span>}
+                            {p.started_at && <span>{elapsed(p.started_at)}</span>}
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <Progress value={pct} className="h-1.5 flex-1 bg-slate-700 [&>*]:bg-orange-500" />
-                          <span className="text-xs font-bold text-orange-400 tabular-nums w-9 text-end">
+                          <Progress value={pct} className="h-2 flex-1" />
+                          <span className="text-xs font-bold text-primary tabular-nums w-9 text-end">
                             {pct.toFixed(0)}%
                           </span>
                         </div>
@@ -514,32 +497,32 @@ export const FactoryCommandCenter = () => {
             </div>
 
             {/* Today's yield by stage */}
-            <div className="bg-slate-900/60 rounded-xl border border-slate-800 p-4 space-y-3">
+            <div className="bg-card rounded-2xl border p-4 space-y-3 shadow-sm">
               <div className="flex items-center gap-2">
-                <Zap className="h-3.5 w-3.5 text-emerald-400" />
-                <span className="text-xs font-bold text-slate-400">
+                <Zap className="h-4 w-4 text-primary" />
+                <span className="text-sm font-semibold text-foreground">
                   Rapports indicatifs des volumes déclarés
                 </span>
                 {today?.avgYield > 0 ? (
-                  <span className="ms-auto text-xs font-bold text-emerald-400 tabular-nums">
+                  <span className="ms-auto text-xs font-semibold text-primary tabular-nums">
                     Moy. indicative {fmtPct(today.avgYield)}
                   </span>
-                ) : <span className="ms-auto text-xs text-slate-400">Moyenne non mesurée</span>}
+                ) : <span className="ms-auto text-xs text-muted-foreground">Moyenne non mesurée</span>}
               </div>
 
               {!today ? (
-                <p className="text-sm text-slate-300 py-4 text-center">En attente de données…</p>
+                <p className="text-sm text-muted-foreground py-6 text-center">En attente de données…</p>
               ) : (
                 <div className="space-y-3 pt-1">
-                  <YieldRow label="Fumigation"   kgIn={today.fumKgIn} yieldPct={today.fumYield} colorClass="text-violet-400" />
-                  <YieldRow label="Nettoyage"    kgIn={today.netKgIn} yieldPct={today.netYield} colorClass="text-cyan-400" />
-                  <YieldRow label="Hydratation"  kgIn={today.hydKgIn} yieldPct={today.hydYield} colorClass="text-teal-400" />
-                  <YieldRow label="Triage"       kgIn={today.triKgIn} yieldPct={today.triYield} colorClass="text-amber-400" />
+                  <YieldRow label="Fumigation"   kgIn={today.fumKgIn} yieldPct={today.fumYield} colorClass="text-primary" />
+                  <YieldRow label="Nettoyage"    kgIn={today.netKgIn} yieldPct={today.netYield} colorClass="text-info" />
+                  <YieldRow label="Hydratation"  kgIn={today.hydKgIn} yieldPct={today.hydYield} colorClass="text-primary" />
+                  <YieldRow label="Triage"       kgIn={today.triKgIn} yieldPct={today.triYield} colorClass="text-warning" />
 
                   {today.totalKgProcessed > 0 && (
-                    <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
-                      <span className="text-xs text-slate-300">Total traité aujourd'hui</span>
-                      <span className="text-sm font-bold text-white tabular-nums">{fmtKg(today.totalKgProcessed)}</span>
+                    <div className="pt-2 border-t flex items-center justify-between">
+                      <span className="text-xs text-muted-foreground">Total traité aujourd'hui</span>
+                      <span className="text-sm font-bold text-foreground tabular-nums">{fmtKg(today.totalKgProcessed)}</span>
                     </div>
                   )}
                 </div>
@@ -547,12 +530,12 @@ export const FactoryCommandCenter = () => {
 
               {/* Alert type breakdown */}
               {alertData?.topTypes && alertData.topTypes.length > 0 && (
-                <div className="pt-3 border-t border-slate-800 space-y-1.5">
-                  <p className="text-xs font-bold text-slate-300">Notifications par type</p>
+                <div className="pt-3 border-t space-y-1.5">
+                  <p className="text-xs font-semibold text-foreground">Notifications par type</p>
                   {alertData.topTypes.slice(0, 3).map((t) => (
                     <div key={t.code} className="flex items-center justify-between text-xs">
-                      <span className="text-slate-400">{ALERT_TYPE_LABELS[t.code] ?? t.code.replace(/_/g, ' ').toLowerCase()}</span>
-                      <span className="text-amber-400 font-bold tabular-nums">{t.count}</span>
+                      <span className="text-muted-foreground">{ALERT_TYPE_LABELS[t.code] ?? t.code.replace(/_/g, ' ').toLowerCase()}</span>
+                      <span className="text-warning font-bold tabular-nums">{t.count}</span>
                     </div>
                   ))}
                 </div>
@@ -561,7 +544,7 @@ export const FactoryCommandCenter = () => {
           </div>
 
           {/* ── Footer ─────────────────────────────────────────────────────── */}
-          <div className="flex items-center justify-between text-xs text-slate-300 pt-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
             <span>{printFooter}</span>
             {lastUpdateStr && <span>Dernière actualisation : {lastUpdateStr}</span>}
           </div>

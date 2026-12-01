@@ -1174,7 +1174,7 @@ export class StorageService {
       humidity_percent: payload.humidityPercent === "" || payload.humidityPercent === undefined ? null : Number(payload.humidityPercent),
       gas_ppm: payload.gasPpm === "" || payload.gasPpm === undefined ? null : Number(payload.gasPpm),
       sensor_ref: payload.sensorRef || null,
-      recorded_by: payload.recordedBy || user?.id || null,
+      recorded_by: user?.id || payload.recordedBy || null,
       reading_at: payload.readingAt || nowIso(),
     };
 
@@ -1184,12 +1184,13 @@ export class StorageService {
       gas_ppm: reading.gas_ppm,
     });
 
+    const sourceKind = user?.id ? "MANUAL" : String((payload as Record<string, unknown>).source || "MANUAL");
     const prepared = await prepareInsertDocument("storage_condition_readings", {
       ...reading,
       condition_status: result.status,
       messages: result.messages,
-      source: String((payload as Record<string, unknown>).source || "MANUAL"),
-      signature_verified: (payload as Record<string, unknown>).signature_verified === true,
+      source: sourceKind,
+      signature_verified: user?.id ? false : (payload as Record<string, unknown>).signature_verified === true,
       reading_key: (payload as Record<string, unknown>).reading_key || null,
       device_code: (payload as Record<string, unknown>).device_code || null,
     });
@@ -1470,51 +1471,62 @@ export class StorageService {
       : null;
     let sourceApplied = false;
     let destinationApplied = false;
-
-    if (source) {
-      const currentLots = Array.isArray(source.lot_ids_present) ? source.lot_ids_present.map(String) : [];
-      const nextLots = sourceAfterPalettes <= 0 && lotRef
-        ? currentLots.filter((item) => !lotIdentifiers.includes(item))
-        : currentLots;
-
-      await Locations.updateOne(
-        { id: source.id },
-        {
-          $set: {
-            occupied_palettes: sourceAfterPalettes,
-            occupied_kg: sourceAfterKg,
-            location_status: computeLocationStatus(asNumber(source.capacity_palettes), sourceAfterPalettes, source.location_status),
-            lot_ids_present: nextLots,
-            last_movement_at: movementDate,
-            updated_at: nowIso(),
-          },
-        },
-      ).exec();
-      await updateZoneLoad(source.storage_zone_id, -quantityPalettes, -quantityKg);
-      sourceApplied = true;
-    }
-
-    if (destination) {
-      await Locations.updateOne(
-        { id: destination.id },
-        {
-          $set: {
-            occupied_palettes: destinationAfterPalettes,
-            occupied_kg: destinationAfterKg,
-            location_status: computeLocationStatus(destCapacityPalettes, destinationAfterPalettes, destination.location_status),
-            lot_ids_present: unique([...(Array.isArray(destination.lot_ids_present) ? destination.lot_ids_present.map(String) : []), movementLotCode]),
-            last_movement_at: movementDate,
-            updated_at: nowIso(),
-          },
-        },
-      ).exec();
-      await updateZoneLoad(destination.storage_zone_id, quantityPalettes, quantityKg);
-      destinationApplied = true;
-    }
-
     let preparedMovement: Record<string, unknown> | null = null;
     try {
-    preparedMovement = await prepareInsertDocument("storage_location_movements", {
+      if (source) {
+        const currentLots = Array.isArray(source.lot_ids_present) ? source.lot_ids_present.map(String) : [];
+        const nextLots = sourceAfterPalettes <= 0 && lotRef
+          ? currentLots.filter((item) => !lotIdentifiers.includes(item))
+          : currentLots;
+
+        const sourceFilter = source.occupied_palettes !== undefined
+          ? { id: source.id, occupied_palettes: source.occupied_palettes }
+          : { id: source.id };
+        const sourceUpdate = await Locations.updateOne(
+          sourceFilter,
+          {
+            $set: {
+              occupied_palettes: sourceAfterPalettes,
+              occupied_kg: sourceAfterKg,
+              location_status: computeLocationStatus(asNumber(source.capacity_palettes), sourceAfterPalettes, source.location_status),
+              lot_ids_present: nextLots,
+              last_movement_at: movementDate,
+              updated_at: nowIso(),
+            },
+          },
+        ).exec();
+        if (sourceUpdate && "modifiedCount" in sourceUpdate && Number(sourceUpdate.modifiedCount) !== 1) {
+          throw conflict("STORAGE_LOCATION_CONCURRENT_MODIFICATION", "L'emplacement source vient d'être modifié. Veuillez réessayer.");
+        }
+        sourceApplied = true;
+        await updateZoneLoad(source.storage_zone_id, -quantityPalettes, -quantityKg);
+      }
+
+      if (destination) {
+        const destFilter = destination.occupied_palettes !== undefined
+          ? { id: destination.id, occupied_palettes: destination.occupied_palettes }
+          : { id: destination.id };
+        const destUpdate = await Locations.updateOne(
+          destFilter,
+          {
+            $set: {
+              occupied_palettes: destinationAfterPalettes,
+              occupied_kg: destinationAfterKg,
+              location_status: computeLocationStatus(destCapacityPalettes, destinationAfterPalettes, destination.location_status),
+              lot_ids_present: unique([...(Array.isArray(destination.lot_ids_present) ? destination.lot_ids_present.map(String) : []), movementLotCode]),
+              last_movement_at: movementDate,
+              updated_at: nowIso(),
+            },
+          },
+        ).exec();
+        if (destUpdate && "modifiedCount" in destUpdate && Number(destUpdate.modifiedCount) !== 1) {
+          throw conflict("STORAGE_LOCATION_CONCURRENT_MODIFICATION", "L'emplacement de destination vient d'être modifié. Veuillez réessayer.");
+        }
+        destinationApplied = true;
+        await updateZoneLoad(destination.storage_zone_id, quantityPalettes, quantityKg);
+      }
+
+      preparedMovement = await prepareInsertDocument("storage_location_movements", {
       movement_type: movementType,
       movement_date: movementDate,
       lot_id: movementLotId || null,

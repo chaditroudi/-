@@ -69,12 +69,18 @@ const collectShipmentLotIds = (before: Record<string, unknown> | null, next: Rec
 
   for (const source of [next, before]) {
     if (!source) continue;
+    pushId(ids, source.lot_id);
+    pushId(ids, source.reception_lot_id);
+    pushId(ids, source.stock_lot_id);
     if (Array.isArray(source.lot_ids)) {
       for (const id of source.lot_ids) pushId(ids, id);
     }
-    if (Array.isArray(source.lignes)) {
-      for (const ligne of source.lignes) {
+    for (const key of ["lignes", "lines"] as const) {
+      const entries = source[key];
+      if (!Array.isArray(entries)) continue;
+      for (const ligne of entries) {
         const row = (ligne || {}) as Record<string, unknown>;
+        pushId(ids, row.stock_lot_id);
         pushId(ids, row.lot_id);
         pushId(ids, row.reception_lot_id);
       }
@@ -170,6 +176,16 @@ export class GateRulesService {
     const collection = options.collection || "shipment_preparations";
     const explicitCcp = next.requires_ccp ?? before?.requires_ccp;
     const lotIds = collectShipmentLotIds(before, next);
+    const shipmentId = String(next.id || before?.id || "").trim();
+    if (lotIds.length === 0 && collection === "shipment_preparations" && shipmentId) {
+      const linkedLines = sanitizeDocument(
+        await getCollectionModel("shipment_lines").find({ shipment_id: shipmentId }).lean().exec(),
+      ) as Array<Record<string, unknown>>;
+      for (const row of linkedLines) {
+        const lid = String(row.stock_lot_id || row.lot_id || row.reception_lot_id || "").trim();
+        if (lid && !lotIds.includes(lid)) lotIds.push(lid);
+      }
+    }
 
     if (lotIds.length === 0) {
       throw badRequest(

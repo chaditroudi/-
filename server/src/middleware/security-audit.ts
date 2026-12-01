@@ -1,7 +1,7 @@
 import { prepareInsertDocument } from "../db/defaults.js";
 import { getCollectionModel, sanitizeDocument } from "../db/dynamic-model.js";
 import mongoose from "mongoose";
-import { currentFactory } from "../db/factory-context.js";
+import { currentFactory, runWithFactory } from "../db/factory-context.js";
 
 // Unattributable sign-in failures belong to the control plane, with no tenant-facing route.
 const controlAuditModel = () => mongoose.models.auth_security_events || mongoose.model("auth_security_events", new mongoose.Schema({}, { strict: false, collection: "auth_security_events" }));
@@ -252,6 +252,7 @@ export const auditTrailMiddleware = (req: any, res: any, next: any) => {
 
   // Capture le corps de la réponse pour extraire ids et libellés.
   let captured: any = null;
+  const capturedFactory = currentFactory();
   const originalJson = typeof res.json === "function" ? res.json.bind(res) : null;
   if (originalJson) {
     res.json = (body: any) => {
@@ -276,7 +277,7 @@ export const auditTrailMiddleware = (req: any, res: any, next: any) => {
     const action = METHOD_ACTION[req.method] ?? req.method;
     const metadata = req.auth?.user?.user_metadata || {};
 
-    void writeAuditEntry({
+    const entry = {
       event_type: "DATA_CHANGE",
       severity: "info",
       action,
@@ -295,7 +296,13 @@ export const auditTrailMiddleware = (req: any, res: any, next: any) => {
       affected_ids: rows.map((r: any) => r?.id).filter(Boolean).slice(0, 10),
       after_snapshot: snapshot,
       before_snapshot: null,
-    });
+    };
+    const factory = capturedFactory || currentFactory();
+    if (factory) {
+      void runWithFactory(factory, () => writeAuditEntry(entry));
+    } else {
+      void writeAuditEntry(entry);
+    }
   });
 
   next();

@@ -1,5 +1,6 @@
 import type { BonExpedition, ExpeditionLigne } from "@/types/bonExpedition";
 import { PRODUIT_LABELS, PRODUIT_ORDER } from "@/types/bonExpedition";
+import { requestPrintWindow } from "@/lib/printWindow";
 
 const e = (v: string | number | null | undefined) =>
   String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -11,8 +12,8 @@ const buildLignesMap = (lignes: ExpeditionLigne[]) => {
 };
 
 export function printBonExpedition(bon: BonExpedition) {
-  const win = window.open("", "_blank", "noopener,noreferrer");
-  if (!win) { alert("Autorisez les popups pour imprimer."); return; }
+  const win = requestPrintWindow("noopener,noreferrer", "Autorisez les popups pour imprimer.");
+  if (!win) return;
 
   const lignesMap = buildLignesMap(bon.lignes ?? []);
   const statutLabel = bon.statut === "valide" ? "✓ Validé" : bon.statut === "annule" ? "✗ Annulé" : "Brouillon";

@@ -134,17 +134,21 @@ export class DocumentPrintsService {
     }).lean().exec();
     const normalizedPayload = normalizePayload(payload, existing as Record<string, unknown> | null);
 
+    const cleanUpdate = Object.fromEntries(
+      Object.entries(normalizedPayload).filter(([k]) => !["_id", "id", "created_at", "created_by"].includes(k) && !k.startsWith("$")),
+    );
+
     if (existing) {
       const updated = await DocumentPrints().findOneAndUpdate(
         { source_id: payload.source_id, document_type: payload.document_type },
-        { $set: { ...normalizedPayload, updated_at: now, updated_by: actor } },
+        { $set: { ...cleanUpdate, updated_at: now, updated_by: actor } },
         { returnDocument: "after" }
       ).lean().exec();
       return sanitizeDocument(updated);
     }
 
     const doc = {
-      ...normalizedPayload,
+      ...cleanUpdate,
       id: randomUUID(),
       created_at: now,
       updated_at: now,
@@ -158,9 +162,12 @@ export class DocumentPrintsService {
     const now = new Date().toISOString();
     const existing = await DocumentPrints().findOne({ id }).lean().exec();
     const normalizedPayload = normalizePayload(payload, existing as Record<string, unknown> | null);
+    const cleanUpdate = Object.fromEntries(
+      Object.entries(normalizedPayload).filter(([k]) => !["_id", "id", "created_at", "created_by"].includes(k) && !k.startsWith("$")),
+    );
     const updated = await DocumentPrints().findOneAndUpdate(
       { id },
-      { $set: { ...normalizedPayload, updated_at: now, updated_by: actor } },
+      { $set: { ...cleanUpdate, updated_at: now, updated_by: actor } },
       { returnDocument: "after" }
     ).lean().exec();
     return sanitizeDocument(updated);

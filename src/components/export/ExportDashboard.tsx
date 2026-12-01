@@ -397,7 +397,80 @@ export function ExportDashboard() {
               )}
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border bg-card">
+            <>
+            <div className="space-y-2.5 md:hidden">
+              {filteredOrders.map((order) => {
+                const badge = ORDER_STATUS[order.status] ?? ORDER_STATUS.draft;
+                const hasContract = contracts.some((c) => c.order_id === order.id);
+                const next = NEXT_STATUS[order.status];
+                return (
+                  <div key={order.id} className="rounded-xl border bg-card p-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-sm font-semibold text-primary">{order.order_ref}</span>
+                          <Badge variant="outline" className={cn('text-xs', badge.cls)}>{badge.label}</Badge>
+                          <Badge variant="outline" className="text-xs">{LANG_LABEL[order.contract_language] ?? order.contract_language}</Badge>
+                        </div>
+                        <p className="mt-1 font-medium text-sm truncate">{order.customer_name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {COUNTRY_LABEL[order.customer_country] ?? order.customer_country}
+                          {order.atp_ship_week ? ` · ATP ${order.atp_ship_week}` : ''}
+                        </p>
+                      </div>
+                      <div className="text-end shrink-0">
+                        <p className="text-sm font-semibold">
+                          {order.total_amount?.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {order.currency}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {order.total_weight_kg?.toLocaleString('fr-FR', { minimumFractionDigits: 0 })} kg
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 border-t pt-2">
+                      {next && (
+                        <Button variant="outline" size="sm" className={cn('h-9 px-2.5 text-xs gap-1', next.cls)}
+                          onClick={() => updateOrder.mutateAsync({ id: order.id, status: next.status as any })}
+                          disabled={updateOrder.isPending}>
+                          <ChevronRight className="h-3 w-3" /> {next.label}
+                        </Button>
+                      )}
+                      {!hasContract && (
+                        <Button variant="outline" size="sm" className="h-9 px-2 text-xs gap-1"
+                          onClick={() => handleGenerateContract(order)} disabled={createContract.isPending}>
+                          <FileText className="h-3.5 w-3.5" /> Contrat
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" className="h-9 px-2 text-xs gap-1"
+                        onClick={() => promiseOrderAction(order)} disabled={promisingId === order.id}>
+                        <CalendarClock className="h-3.5 w-3.5" /> Promettre
+                      </Button>
+                      <Button variant="ghost" size="sm" className="h-9 px-2 text-xs gap-1" onClick={() => openMargin(order)}>
+                        <TrendingUp className="h-3.5 w-3.5" /> Marge
+                      </Button>
+                      <Button variant="ghost" size="sm" className="h-9 px-2 text-xs gap-1"
+                        onClick={() => { printExportInvoice(order, invoiceOpts); toast.success('Facture HT / TVA / TTC prête à imprimer'); }}>
+                        <Printer className="h-3.5 w-3.5" /> Facture
+                      </Button>
+                      <Button variant="ghost" size="sm" className="h-9 w-9 p-0"
+                        onClick={() => { downloadExportInvoiceCsv(order, invoiceOpts); toast.success('CSV compta téléchargé'); }}
+                        title="CSV compta / Sage">
+                        <DollarSign className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button variant="ghost" size="sm" className="h-9 w-9 p-0"
+                        onClick={() => { setEditingOrder(order); setOrderDialogOpen(true); }} title="Modifier">
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button variant="ghost" size="sm" className="h-9 w-9 p-0 text-destructive hover:text-destructive"
+                        onClick={() => setDeleteOrderTarget(order)} title="Supprimer">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden md:block overflow-x-auto rounded-xl border bg-card">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/40 text-xs text-muted-foreground uppercase">
@@ -513,6 +586,7 @@ export function ExportDashboard() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </TabsContent>
 
@@ -528,7 +602,52 @@ export function ExportDashboard() {
               <p className="text-sm">Aucun contrat généré — créez une commande export d&apos;abord</p>
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border bg-card">
+            <>
+            <div className="space-y-2.5 md:hidden">
+              {contracts.map((contract) => {
+                const order = orders.find((o) => o.id === contract.order_id);
+                const cBadge = CONTRACT_STATUS[contract.status] ?? CONTRACT_STATUS.draft;
+                const CIcon = cBadge.icon;
+                const isLocked = contract.status === 'locked';
+                return (
+                  <div key={contract.id} className="rounded-xl border bg-card p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-sm font-semibold text-primary">{contract.contract_ref}</span>
+                          <Badge variant="outline" className="font-mono text-xs">v{contract.current_version}</Badge>
+                          <Badge variant="outline" className={cn('gap-1 text-xs', cBadge.cls)}>
+                            <CIcon className="h-3 w-3" /> {cBadge.label}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {contract.order_ref} · {COUNTRY_LABEL[contract.buyer_country] ?? contract.buyer_country} · {LANG_LABEL[contract.language] ?? contract.language}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <Button variant="ghost" size="sm" className="h-9 w-9 p-0"
+                          onClick={() => order && printExportContract(order, contract)} title="Imprimer">
+                          <Printer className="h-3.5 w-3.5" />
+                        </Button>
+                        {!isLocked && (
+                          <Button variant="ghost" size="sm" className="h-9 w-9 p-0 text-emerald-600"
+                            onClick={() => setApproveTarget(contract)} title="Approuver & Verrouiller">
+                            <Lock className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                        {isLocked && (
+                          <Button variant="ghost" size="sm" className="h-9 w-9 p-0 text-blue-600"
+                            onClick={() => setRegenTarget(contract)} title="Régénérer (nouvelle version)">
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden md:block overflow-x-auto rounded-xl border bg-card">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/40 text-xs text-muted-foreground uppercase">
@@ -594,6 +713,7 @@ export function ExportDashboard() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </TabsContent>
 
@@ -614,7 +734,50 @@ export function ExportDashboard() {
               )}
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border bg-card">
+            <>
+            <div className="space-y-2.5 md:hidden">
+              {filteredCOA.map((coa) => {
+                const humOk = coa.humidity_pct != null && coa.humidity_pct >= 14 && coa.humidity_pct <= 18;
+                return (
+                  <div key={coa.id} className="rounded-xl border bg-card p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-sm font-semibold text-primary">{coa.coa_ref}</span>
+                          {coa.visual_grade && (
+                            <Badge variant="outline" className="text-xs">{coa.visual_grade}</Badge>
+                          )}
+                          {coa.humidity_pct != null && (
+                            <span className={cn('text-xs font-medium', humOk ? 'text-emerald-700' : 'text-red-600')}>
+                              Hum. {coa.humidity_pct}%
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Lot {coa.batch_ref ?? '—'} · {coa.supplier_name ?? '—'}
+                          {coa.expiry_date ? ` · Exp. ${coa.expiry_date}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <Button variant="ghost" size="sm" className="h-9 w-9 p-0"
+                          onClick={() => printCOA(coa)} title="Imprimer COA">
+                          <Printer className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button variant="ghost" size="sm" className="h-9 w-9 p-0"
+                          onClick={() => { setEditingCOA(coa); setCoaDialogOpen(true); }} title="Modifier">
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button variant="ghost" size="sm" className="h-9 w-9 p-0 text-destructive hover:text-destructive"
+                          onClick={() => setDeleteCOATarget(coa)} title="Supprimer">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden md:block overflow-x-auto rounded-xl border bg-card">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/40 text-xs text-muted-foreground uppercase">
@@ -685,6 +848,7 @@ export function ExportDashboard() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </TabsContent>
       </Tabs>

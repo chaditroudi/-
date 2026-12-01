@@ -1,6 +1,7 @@
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { ReceptionV2, receptionStatusLabels } from '@/types/reception';
+import { requestPrintWindow } from '@/lib/printWindow';
 
 const esc = (s: string) =>
   String(s)
@@ -9,11 +10,8 @@ const esc = (s: string) =>
     .replace(/>/g, '&gt;');
 
 export function printDailyReceptionReport(receptions: ReceptionV2[], reportDate = new Date()) {
-  const win = window.open('', '_blank', 'noopener,noreferrer');
-  if (!win) {
-    alert("Impossible d'ouvrir la fenêtre d'impression. Vérifiez que les popups sont autorisés.");
-    return;
-  }
+  const win = requestPrintWindow();
+  if (!win) return;
 
   const sameDay = (d: Date) =>
     d.getFullYear() === reportDate.getFullYear() &&

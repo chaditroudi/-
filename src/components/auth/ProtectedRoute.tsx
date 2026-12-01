@@ -22,7 +22,7 @@ export function ProtectedRoute({ children, allow }: ProtectedRouteProps) {
   }
 
   if (!user) {
-    return <Navigate to="/auth" replace state={{ from: location.pathname }} />;
+    return <Navigate to="/auth" replace state={{ from: `${location.pathname}${location.search}` }} />;
   }
 
   if (user.must_change_password) {

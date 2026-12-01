@@ -147,6 +147,12 @@ export class Phase2Controller {
     return { data: await this.phase2Service.getFumigationKpis() };
   }
 
+  @Get("cleaning/source-lots")
+  @Roles(...PHASE2_ROLES)
+  async listCleaningSourceLots() {
+    return { data: await this.phase2Service.listCleaningSourceLots() };
+  }
+
   @Get("cleaning/cycles")
   @Roles(...PHASE2_ROLES)
   async listCleaningCycles(@Query("status") status?: string) {

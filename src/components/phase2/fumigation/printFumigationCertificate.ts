@@ -1,6 +1,7 @@
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { FumigationCycle, FUMIGATION_PROTOCOL_CONFIG } from '@/types/phase2';
+import { requestPrintWindow } from '@/lib/printWindow';
 
 const esc = (s: string | number | null | undefined) =>
   String(s ?? '')
@@ -19,11 +20,8 @@ const minutes_to_hm = (min: number | null) => {
 };
 
 export function printFumigationCertificate(cycle: FumigationCycle) {
-  const win = window.open('', '_blank', 'noopener,noreferrer');
-  if (!win) {
-    alert("Impossible d'ouvrir la fenêtre d'impression. Vérifiez que les popups sont autorisés.");
-    return;
-  }
+  const win = requestPrintWindow();
+  if (!win) return;
 
   const protoConfig = FUMIGATION_PROTOCOL_CONFIG[cycle.protocol];
   const now = format(new Date(), "dd/MM/yyyy 'à' HH:mm", { locale: fr });

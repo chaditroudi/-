@@ -67,8 +67,12 @@ export class RealtimeController {
     });
 
     const heartbeat = setInterval(async () => {
-      if (!await authorize()) { res.end(); return; }
-      write("ping", { at: new Date().toISOString(), connectedClients: getRealtimeClientCount(auth.factory) });
+      try {
+        if (!await authorize()) { res.end(); return; }
+        write("ping", { at: new Date().toISOString(), connectedClients: getRealtimeClientCount(auth.factory) });
+      } catch {
+        res.end();
+      }
     }, 25000);
 
     // The client reconnects with a new ticket, which proves the session is still good.

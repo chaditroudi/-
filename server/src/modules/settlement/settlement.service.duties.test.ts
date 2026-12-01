@@ -35,4 +35,16 @@ describe("settlement separation of duties", () => {
     const row = await service.transition("st-1", "APPROVED", "checker");
     expect(row).toMatchObject({ status: "APPROVED", approved_by: "checker" });
   });
+
+  it("pays an APPROVED settlement atomically and refuses double payment", async () => {
+    store.supplier_settlements = [{ id: "st-2", supplier_id: "sup-1", status: "APPROVED", created_by: "maker", total_amount_tnd: 250 }];
+    store.suppliers = [{ id: "sup-1", total_paid_amount_tnd: 100 }];
+
+    const paid = await service.transition("st-2", "PAID", "payer");
+    expect(paid).toMatchObject({ status: "PAID", paid_by: "payer" });
+
+    await expect(service.transition("st-2", "PAID", "payer")).rejects.toMatchObject({
+      code: "INVALID_SETTLEMENT_TRANSITION",
+    });
+  });
 });

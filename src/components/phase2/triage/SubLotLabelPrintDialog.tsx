@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Button } from '@/components/ui/button';
 import { TriageSubLot } from '@/types/phase2';
 import { Printer } from 'lucide-react';
+import { requestPrintWindow } from '@/lib/printWindow';
 
 const DESTINATION_LABEL: Record<string, string> = {
   CONDITIONNEMENT_PREMIUM: 'Conditionnement Premium',
@@ -39,11 +40,8 @@ export function SubLotLabelPrintDialog({ open, onOpenChange, subLots, sessionNum
   const handlePrint = () => {
     const printArea = printRef.current;
     if (!printArea) return;
-    const win = window.open('', '_blank', 'noopener,noreferrer');
-    if (!win) {
-      alert("Impossible d'ouvrir la fenêtre d'impression. Vérifiez les popups.");
-      return;
-    }
+    const win = requestPrintWindow();
+    if (!win) return;
     win.document.write(`<!doctype html>
 <html lang="fr">
 <head>

@@ -80,6 +80,25 @@ const RESOURCE_TAGS: Record<string, TagGroup[]> = {
   ],
 };
 
+const RESOURCE_QUERY_KEYS: Record<string, string[][]> = {
+  receptions: [['receptions'], ['reception'], ['qc'], ['cleaning-source-lots'], ['phase2'], ['lot-journey'], ['factory-metrics']],
+  suppliers: [['suppliers'], ['supplier-settlements']],
+  materials: [['materials'], ['purchasing']],
+  stock: [['stock'], ['storage'], ['cleaning-source-lots'], ['atp'], ['analytics'], ['factory-metrics']],
+  storage: [['storage'], ['stock'], ['analytics'], ['factory-metrics']],
+  batches: [['batches'], ['qc'], ['quality'], ['alerts'], ['factory-metrics']],
+  production: [['production'], ['phase2'], ['cleaning'], ['fumigation'], ['hydration'], ['triage'], ['factory-metrics']],
+  packaging: [['packaging'], ['atp'], ['export'], ['factory-metrics']],
+  logistics: [['logistics'], ['shipments'], ['bon-expedition'], ['transport'], ['factory-metrics']],
+  export: [['export'], ['atp'], ['coa']],
+  purchasing: [['purchase_orders'], ['purchasing'], ['p2p'], ['supplier-settlements']],
+  maintenance: [['maintenance'], ['alerts']],
+  hr: [['employees'], ['timesheets'], ['tasks'], ['hr']],
+  quality: [['quality'], ['capa'], ['alerts']],
+  notifications: [['notifications'], ['alerts'], ['audit']],
+  settings: [['site-settings'], ['settings']],
+};
+
 // ── Hook ───────────────────────────────────────────────────────────────────────
 
 export const useBackendRealtimeSync = () => {
@@ -133,12 +152,20 @@ export const useBackendRealtimeSync = () => {
         }
       }
 
-      // TanStack powers the stage, packaging and indicator screens. Only active,
-      // authorized observers refetch; IDs-only events are never treated as records.
-      void queryClient.invalidateQueries({ refetchType: 'active' });
-
-      if (resourcesToInvalidate.has('purchase_orders') || resourcesToInvalidate.has('purchase_order_lines')) {
-        void queryClient.invalidateQueries({ queryKey: ['purchase_orders'] });
+      // Scope TanStack Query invalidations to queries matching the changed resources
+      // rather than nuking every active observer (such as site settings) on unrelated writes.
+      const prefixes = new Set<string>();
+      for (const res of resourcesToInvalidate) {
+        for (const keyParts of (RESOURCE_QUERY_KEYS[res] ?? [])) {
+          if (keyParts[0]) prefixes.add(keyParts[0]);
+        }
+      }
+      if (prefixes.size > 0) {
+        for (const prefix of prefixes) {
+          void queryClient.invalidateQueries({ queryKey: [prefix], refetchType: 'active' });
+        }
+      } else {
+        void queryClient.invalidateQueries({ refetchType: 'active' });
       }
 
       // Notifications resource also refreshes the Redux slice (which drives toasts)

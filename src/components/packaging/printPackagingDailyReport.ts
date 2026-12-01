@@ -1,6 +1,7 @@
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { PackagingOrder, PackagingKpis } from '@/types/packaging';
+import { requestPrintWindow } from '@/lib/printWindow';
 
 const esc = (s: string | number | null | undefined) =>
   String(s ?? '—')
@@ -23,11 +24,8 @@ export function printPackagingDailyReport(
   kpis: PackagingKpis | null,
   reportDate = new Date(),
 ) {
-  const win = window.open('', '_blank', 'noopener,noreferrer');
-  if (!win) {
-    alert("Impossible d'ouvrir la fenêtre d'impression. Vérifiez que les popups sont autorisés.");
-    return;
-  }
+  const win = requestPrintWindow();
+  if (!win) return;
 
   const dateStr = format(reportDate, 'EEEE dd MMMM yyyy', { locale: fr });
   const now = format(new Date(), "dd/MM/yyyy 'à' HH:mm", { locale: fr });

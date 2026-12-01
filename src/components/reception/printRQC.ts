@@ -1,5 +1,6 @@
 import type { QCInspection, RQCData, RQCCritere } from "@/types/reception";
 import type { ReceptionV2 } from "@/types/reception";
+import { requestPrintWindow } from "@/lib/printWindow";
 
 const e = (v: string | number | null | undefined) =>
   String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -24,8 +25,8 @@ const critereRow = (label: string, c: RQCCritere, highlight = false) => {
 };
 
 export function printRQC(inspection: QCInspection, reception: ReceptionV2) {
-  const win = window.open("", "_blank", "noopener,noreferrer");
-  if (!win) { alert("Autorisez les popups pour imprimer."); return; }
+  const win = requestPrintWindow("noopener,noreferrer", "Autorisez les popups pour imprimer.");
+  if (!win) return;
 
   const rqc: RQCData = inspection.rqc ?? {
     conventionnel: false, bio_certifie: false, ggp: false,

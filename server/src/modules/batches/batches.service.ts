@@ -28,7 +28,7 @@ export class BatchesService {
     const doc = await prepareInsertDocument("quality_inspections", {
       ...body,
       batch_id: batchId,
-      inspector_id: body.inspector_id ?? actor,
+      inspector_id: actor ?? body.inspector_id ?? null,
     });
     await Inspections().insertOne(doc as any);
 
@@ -79,7 +79,7 @@ export class BatchesService {
     const doc = await prepareInsertDocument("non_conformities", {
       ...body,
       batch_id: batchId,
-      detected_by: body.detected_by ?? actor,
+      detected_by: actor ?? body.detected_by ?? null,
     });
     await NonConformities().insertOne(doc as any);
 

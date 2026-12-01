@@ -106,6 +106,13 @@ const TAB_FEATURE_MAP: Partial<Record<AppTab, keyof SiteFeatures>> = {
 
 const SUPPLIER_TABS = ['suppliers', 'purchasing', 'receptions'] as const;
 const MATERIAL_TABS = ['materials', 'purchasing', 'receptions'] as const;
+const LEGACY_STOCK_TABS = ['stock-dashboard', 'stock-lots', 'stock-products', 'stock-movements'] as const;
+const legacyStockFocus = (tab: string | null): string | undefined => {
+  if (tab === 'stock-lots') return 'lots';
+  if (tab === 'stock-products') return 'zones';
+  if (tab === 'stock-movements') return 'mouvements';
+  return undefined;
+};
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -132,7 +139,11 @@ const Index = () => {
   );
 
   const dailyAction = useMemo(() => getDailyAction(roles, accessibleTabs), [roles, accessibleTabs]);
-  const canInspect = useMemo(() => getReceptionPermissions(roles).canRunQc, [roles]);
+  const receptionPerms = useMemo(() => getReceptionPermissions(roles), [roles]);
+  const canInspect = receptionPerms.canRunQc;
+  const isInspectorOnly = canInspect && !receptionPerms.canRegister;
+  const isExternalPortal = landsOnSupplierPortal(roles)
+    || (roles.length > 0 && roles.every(role => role === 'client_externe' || role === 'partenaire_client_export'));
   // Workspace hubs for supervisors and direction. Floor workers stay on their dock and station.
   const navHubs = useMemo<NavHub[] | null>(() => {
     if (isFloor) return null;
@@ -178,12 +189,12 @@ const Index = () => {
   // Data is fetched eagerly (role-gated) so it is ready when the user opens a tab.
   // Only the component *code* is deferred via lazy().
 
-  const supplierSource = useSuppliers({ enabled: canReadSuppliers });
+  const supplierSource = useSuppliers({ enabled: !isExternalPortal && canReadSuppliers });
   const { data: suppliers = [], refetch: refetchSuppliers } = supplierSource;
-  const materialSource = useMaterials({ enabled: canReadMaterials });
+  const materialSource = useMaterials({ enabled: !isExternalPortal && canReadMaterials });
   const { data: materials = [], refetch: refetchMaterials } = materialSource;
-  const { data: receptions = [] } = useReceptions({ enabled: canReadProduction });
-  const productionQuery = useProductionOrders({ enabled: canReadProduction });
+  const { data: receptions = [] } = useReceptions({ enabled: !isExternalPortal && canReadProduction });
+  const productionQuery = useProductionOrders({ enabled: !isExternalPortal && canReadProduction });
   const { data: productionOrders = [] } = productionQuery;
 
   const features = settings.features;
@@ -195,15 +206,15 @@ const Index = () => {
     inProgressOrders, storedLots, phase2Active, phase2Waiting, waitingLots,
     validatedPFLots, activePackagingOrders, pendingShipments, coverage,
   } = useFactoryShellMetrics({
-    enableReceptions:      canReadReceptionsMetrics && canRead(roles, 'receptions'),
-    enableReceptionAlerts: canRead(roles, 'receptionAlerts'),
-    enableReceptionLots:   canRead(roles, 'receptionLots'),
-    enableProduction:      canReadProduction,
-    enableBatchAlerts:     canReadBatchMetrics || canReadAlertsMetrics,
-    enablePhase2:          stagesReadable,
-    enableStock:           !!features.stock_enabled && canRead(roles, 'stockLots'),
-    enablePackaging:       !!features.packaging_enabled && canRead(roles, 'packagingOrders'),
-    enableLogistics:       !!features.logistics_enabled && canRead(roles, 'shipments'),
+    enableReceptions:      !isExternalPortal && canReadReceptionsMetrics && canRead(roles, 'receptions'),
+    enableReceptionAlerts: !isExternalPortal && canRead(roles, 'receptionAlerts'),
+    enableReceptionLots:   !isExternalPortal && canRead(roles, 'receptionLots'),
+    enableProduction:      !isExternalPortal && canReadProduction,
+    enableBatchAlerts:     !isExternalPortal && (canReadBatchMetrics || canReadAlertsMetrics),
+    enablePhase2:          !isExternalPortal && stagesReadable,
+    enableStock:           !isExternalPortal && !!features.stock_enabled && canRead(roles, 'stockLots'),
+    enablePackaging:       !isExternalPortal && !!features.packaging_enabled && canRead(roles, 'packagingOrders'),
+    enableLogistics:       !isExternalPortal && !!features.logistics_enabled && canRead(roles, 'shipments'),
   });
 
   // ── Memoized prop objects ─────────────────────────────────────────────────
@@ -242,8 +253,7 @@ const Index = () => {
   const resolveTab = useCallback((candidate: string | null): AppTab => {
     // Stock was consolidated into one 'storage' work-center; legacy stock-* deep
     // links (notifications, workflow steps, settings) still resolve to it.
-    const LEGACY_STOCK_TABS = ['stock-dashboard', 'stock-lots', 'stock-products', 'stock-movements'];
-    if (candidate && LEGACY_STOCK_TABS.includes(candidate) && accessibleTabs.includes('storage')) {
+    if (candidate && (LEGACY_STOCK_TABS as readonly string[]).includes(candidate) && accessibleTabs.includes('storage')) {
       return 'storage';
     }
     if (candidate && accessibleTabs.includes(candidate as AppTab)) return candidate as AppTab;
@@ -251,40 +261,34 @@ const Index = () => {
   }, [accessibleTabs, preferredDefaultTab]);
 
   const requestedTab = searchParams.get('tab');
+  const isLegacyStockAllowed = Boolean(
+    requestedTab
+    && (LEGACY_STOCK_TABS as readonly string[]).includes(requestedTab)
+    && accessibleTabs.includes('storage'),
+  );
   // A typed or shared address for a screen this role lacks says so, instead of moving them.
-  const deniedTab = requestedTab && requestedTab in APP_TAB_META && resolveTab(requestedTab) !== requestedTab
+  const deniedTab = requestedTab && requestedTab in APP_TAB_META && !isLegacyStockAllowed && resolveTab(requestedTab) !== requestedTab
     ? requestedTab as AppTab
     : null;
   const [activeTab, setActiveTab] = useState<AppTab>(() => resolveTab(requestedTab));
 
-  // Sync URL param ↔ active tab. Functional updates avoid stale closures.
-  useEffect(() => {
-    const nextTab = resolveTab(requestedTab);
-    setActiveTab(prev => prev !== nextTab ? nextTab : prev);
-    if (!deniedTab && requestedTab !== nextTab) {
-      setSearchParams(prev => {
-        const p = new URLSearchParams(prev);
-        p.set('tab', nextTab);
-        return p;
-      }, { replace: true });
-    }
-  }, [deniedTab, requestedTab, resolveTab, setSearchParams]);
-
-  const currentMeta = useMemo(
-    () => APP_TAB_META[activeTab] ?? APP_TAB_META.home,
-    [activeTab],
-  );
-
   // ── Navigation callbacks ──────────────────────────────────────────────────
 
-  const [phase2PreselectedLot, setPhase2PreselectedLot] = useState<string | undefined>();
+  const [phase2PreselectedLot, setPhase2PreselectedLot] = useState<string | undefined>(() =>
+    searchParams.get('lot') || undefined,
+  );
   const [productionView, setProductionView] = useState<ProductionView>(() => {
     const requested = searchParams.get('tab') === 'production'
       ? searchParams.get('module') ?? searchParams.get('view')
       : null;
     return PRODUCTION_VIEWS.find(view => view === requested) ?? 'today';
   });
-  const [purchasingFocus, setPurchasingFocus] = useState<string | undefined>();
+  const [purchasingFocus, setPurchasingFocus] = useState<string | undefined>(() =>
+    searchParams.get('tab') === 'purchasing' ? searchParams.get('focus') || undefined : undefined,
+  );
+  const [storageFocus, setStorageFocus] = useState<string | undefined>(() =>
+    searchParams.get('focus') || legacyStockFocus(requestedTab),
+  );
   const [prefillReceptionPOId, setPrefillReceptionPOId] = useState<string | undefined>();
   const [receptionView, setReceptionView] = useState<string | undefined>(() =>
     searchParams.get('tab') === 'receptions' ? searchParams.get('view') || undefined : undefined,
@@ -303,6 +307,50 @@ const Index = () => {
     searchParams.get('fiche') || undefined,
   );
 
+  // Sync URL params ↔ shell state (handles popstate Back/Forward & external navigate() calls).
+  useEffect(() => {
+    const nextTab = resolveTab(requestedTab);
+    setActiveTab(prev => (prev !== nextTab ? nextTab : prev));
+
+    const viewParam = searchParams.get('view') || undefined;
+    const moduleParam = searchParams.get('module') || undefined;
+    const focusParam = searchParams.get('focus') || undefined;
+    const lotParam = searchParams.get('lot') || undefined;
+    const actionParam = searchParams.get('action') === 'new' ? 'new' : undefined;
+    const ficheParam = searchParams.get('fiche') || undefined;
+
+    if (nextTab === 'production') {
+      const requested = moduleParam ?? viewParam;
+      const valid = PRODUCTION_VIEWS.find(v => v === requested);
+      if (valid) setProductionView(prev => (prev !== valid ? valid : prev));
+      setPhase2PreselectedLot(lotParam);
+    } else {
+      setPhase2PreselectedLot(undefined);
+    }
+    setPurchasingFocus(nextTab === 'purchasing' ? focusParam : undefined);
+    setStorageFocus(nextTab === 'storage' ? (focusParam || legacyStockFocus(requestedTab)) : undefined);
+    setReceptionView(nextTab === 'receptions' ? viewParam : undefined);
+    setLogisticsView(nextTab === 'logistics' ? viewParam : undefined);
+    setHomeView(nextTab === 'home' && (viewParam === 'fiches' || viewParam?.startsWith('hub-')) ? viewParam : undefined);
+    setDocumentAction(actionParam);
+    setFicheDeepLink(ficheParam);
+
+    if (!deniedTab && requestedTab !== nextTab) {
+      const legacyFocus = legacyStockFocus(requestedTab);
+      setSearchParams(prev => {
+        const p = new URLSearchParams(prev);
+        p.set('tab', nextTab);
+        if (legacyFocus && !p.get('focus')) p.set('focus', legacyFocus);
+        return p;
+      }, { replace: true });
+    }
+  }, [deniedTab, requestedTab, resolveTab, searchParams, setSearchParams]);
+
+  const currentMeta = useMemo(
+    () => APP_TAB_META[activeTab] ?? APP_TAB_META.home,
+    [activeTab],
+  );
+
   const handleNavigate = useCallback((tab: string, options?: import('@/lib/appNavigate').AppNavigateOptions | string) => {
     const opts = typeof options === 'string' ? { prefillPOId: options } : (options || {});
     setPrefillReceptionPOId(tab === 'receptions' ? opts.prefillPOId : undefined);
@@ -312,6 +360,8 @@ const Index = () => {
       if (opts.lot) setPhase2PreselectedLot(opts.lot);
     }
     if (tab === 'purchasing' && opts.focus) setPurchasingFocus(opts.focus);
+    if (tab === 'storage') setStorageFocus(opts.focus || legacyStockFocus(tab));
+    else setStorageFocus(undefined);
     if (tab === 'receptions') setReceptionView(opts.view);
     else setReceptionView(undefined);
     if (tab === 'logistics') setLogisticsView(opts.view);
@@ -321,6 +371,7 @@ const Index = () => {
     setFicheDeepLink(opts.focus?.startsWith('FT-') ? opts.focus : undefined);
     setDocumentAction(opts.action === 'new' ? 'new' : undefined);
     const nextTab = resolveTab(tab);
+    const resolvedFocus = opts.focus || (nextTab === 'storage' ? legacyStockFocus(tab) : undefined);
     setActiveTab(nextTab);
     setSearchParams(prev => {
       const p = new URLSearchParams(prev);
@@ -328,19 +379,36 @@ const Index = () => {
       if (opts.view) p.set('view', opts.view); else p.delete('view');
       if (opts.module) p.set('module', opts.module); else p.delete('module');
       if (opts.lot) p.set('lot', opts.lot); else p.delete('lot');
-      if (opts.focus) p.set('focus', opts.focus); else p.delete('focus');
+      if (resolvedFocus) p.set('focus', resolvedFocus); else p.delete('focus');
       if (opts.action) p.set('action', opts.action); else p.delete('action');
       if (opts.focus?.startsWith('FT-')) p.set('fiche', opts.focus); else p.delete('fiche');
       return p;
     }, { replace: false });
-  }, [resolveTab, setSearchParams, features.phase2_enabled]);
+  }, [resolveTab, setSearchParams]);
 
   const handleGoHome        = useCallback(() => handleNavigate('home'),       [handleNavigate]);
   const handleGoToProduction= useCallback(() => handleNavigate('production'), [handleNavigate]);
 
-  const handleSendToPhase2 = useCallback((lotNumber: string) => {
-    handleNavigate('production', { lot: lotNumber, view: 'phase2', module: 'pipeline' });
-  }, [handleNavigate]);
+  const handleProductionViewChange = useCallback((view: ProductionView) => {
+    setProductionView(view);
+    setSearchParams(prev => {
+      const p = new URLSearchParams(prev);
+      p.set('tab', 'production');
+      p.set('view', view);
+      p.delete('module');
+      return p;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const handleReceptionViewChange = useCallback((view: string) => {
+    setReceptionView(view);
+    setSearchParams(prev => {
+      const p = new URLSearchParams(prev);
+      p.set('tab', 'receptions');
+      p.set('view', view);
+      return p;
+    }, { replace: true });
+  }, [setSearchParams]);
 
   const refreshDispatch = useAppDispatch();
   const handleRefresh = useCallback(async () => {
@@ -364,9 +432,10 @@ const Index = () => {
     else if (screens.length === 1) openDestination(screens[0]);
     else handleNavigate('home', { view: `${HUB_VIEW_PREFIX}${hub.id}` });
   }, [handleNavigate, openDestination]);
+  const effectiveReceptionView = receptionView ?? (activeTab === 'receptions' && isInspectorOnly ? 'qc' : undefined);
   const activeHub = useMemo(
-    () => (navHubs ? activeHubOf(navHubs, activeTab, receptionView, canInspect, hubIdFromView(activeTab === 'home' ? homeView : undefined)) : undefined),
-    [navHubs, activeTab, receptionView, canInspect, homeView],
+    () => (navHubs ? activeHubOf(navHubs, activeTab, effectiveReceptionView, canInspect, hubIdFromView(activeTab === 'home' ? homeView : undefined)) : undefined),
+    [navHubs, activeTab, effectiveReceptionView, canInspect, homeView],
   );
   // Live counts on hub tiles; unknown stays unknown (null), never a zero.
   const hubCounts = useMemo(() => ({
@@ -411,13 +480,13 @@ const Index = () => {
         return <AnalyticsDashboard />;
       case 'stock-dashboard':
       case 'stock-lots':
-        return <StorageZonesOverview canManage={canManageStorageZones} defaultTab="lots" />;
+        return <StorageZonesOverview canManage={canManageStorageZones} defaultTab="lots" focus={storageFocus} />;
       case 'stock-products':
-        return <StorageZonesOverview canManage={canManageStorageZones} defaultTab="zones" />;
+        return <StorageZonesOverview canManage={canManageStorageZones} defaultTab="zones" focus={storageFocus} />;
       case 'stock-movements':
-        return <StorageZonesOverview canManage={canManageStorageZones} defaultTab="movements" />;
+        return <StorageZonesOverview canManage={canManageStorageZones} defaultTab="movements" focus={storageFocus} />;
       case 'storage':
-        return <StorageZonesOverview canManage={canManageStorageZones} />;
+        return <StorageZonesOverview canManage={canManageStorageZones} focus={storageFocus} />;
       case 'alerts':
         return <AlertsCenter embedded />;
       case 'production':
@@ -430,7 +499,7 @@ const Index = () => {
             currentUser={profile?.full_name ?? workspaceProfile.workspaceLabel}
             stagesEnabled={stagesReadable}
             view={productionView}
-            onViewChange={setProductionView}
+            onViewChange={handleProductionViewChange}
             preSelectedLot={phase2PreselectedLot}
             roles={roles}
           />
@@ -466,7 +535,6 @@ const Index = () => {
             {waitingLots.length > 0 && features.phase2_enabled && (
               <div className="flex items-center gap-3 rounded-xl border border-warning/30 bg-sand px-4 py-2.5 text-sm">
                 <span className="relative flex h-2 w-2 shrink-0">
-                  <span className="absolute inline-flex h-full w-full hidden rounded-full bg-warning opacity-60" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-warning" />
                 </span>
                 <span className="font-semibold text-sand-foreground">
@@ -483,8 +551,8 @@ const Index = () => {
             )}
             <ReceptionDashboardV2
               prefillPurchaseOrderId={prefillReceptionPOId}
-              initialView={receptionView}
-              onViewChange={setReceptionView}
+              initialView={effectiveReceptionView}
+              onViewChange={handleReceptionViewChange}
             />
           </div>
         );
@@ -548,7 +616,7 @@ const Index = () => {
           hubs={navHubs}
           activeHub={activeHub}
           activeTab={deniedTab ? '' : activeTab}
-          activeView={activeTab === 'home' ? homeView : receptionView}
+          activeView={activeTab === 'home' ? homeView : effectiveReceptionView}
           canInspect={canInspect}
           onOpenHub={openHub}
           onOpenDestination={openDestination}
@@ -557,7 +625,7 @@ const Index = () => {
           pageTitle={
             deniedTab
               ? APP_TAB_META[deniedTab]?.pageTitle ?? 'Accès réservé'
-              : activeTab === 'receptions' && receptionView === 'qc'
+              : activeTab === 'receptions' && effectiveReceptionView === 'qc'
               ? 'Contrôle qualité'
               : activeTab === 'home' && homeView === 'fiches'
               ? 'Fiches techniques'
@@ -570,7 +638,7 @@ const Index = () => {
         {/* The dock: every width for floor workers, phones for everyone else (home included). */}
         <WorkflowNavigation
           activeTab={deniedTab ? '' : activeTab}
-          activeView={receptionView}
+          activeView={effectiveReceptionView}
           onTabChange={handleNavigate}
           primaryTabs={primaryTabs}
           quickTabs={quickTabs}

@@ -860,6 +860,55 @@ export class Phase2Service {
     return row;
   }
 
+  async listCleaningSourceLots() {
+    const stockLots = sanitizeDocument(
+      await getCollectionModel("stock_lots")
+        .find({
+          current_quantity: { $gt: 0 },
+          status: { $in: ["VALIDATED", "RELEASED", "STOCK_LIBERE", "LIBERE"] },
+          source_stage: { $nin: ["TRIAGE", "PACKAGING"] },
+        })
+        .select("id lot_number current_quantity unit variety source_reception_id reception_lot_id status source_stage created_at")
+        .sort({ created_at: -1 })
+        .limit(200)
+        .lean()
+        .exec(),
+    ) as Array<Record<string, unknown>>;
+
+    const receptionLotIds = Array.from(
+      new Set(stockLots.map((row) => readString(row.reception_lot_id)).filter(Boolean)),
+    );
+    const receptionLots = receptionLotIds.length > 0
+      ? (sanitizeDocument(
+          await getCollectionModel("reception_lots")
+            .find({ id: { $in: receptionLotIds } })
+            .select("id stock_status reception_id")
+            .lean()
+            .exec(),
+        ) as Array<Record<string, unknown>>)
+      : [];
+    const lotMap = new Map(receptionLots.map((lot) => [readString(lot.id), lot]));
+
+    return stockLots
+      .filter((row) => {
+        const receptionLotId = readString(row.reception_lot_id);
+        if (!receptionLotId) return true;
+        const root = lotMap.get(receptionLotId);
+        return root ? readString(root.stock_status) === "STOCK_LIBERE" : false;
+      })
+      .map((row) => {
+        const root = lotMap.get(readString(row.reception_lot_id));
+        return {
+          id: readString(row.id),
+          lot_number: readString(row.lot_number),
+          current_quantity: readNumber(row.current_quantity),
+          unit: readString(row.unit) || "kg",
+          variety: readString(row.variety) || null,
+          source_reception_id: readString(row.source_reception_id, root?.reception_id) || null,
+        };
+      });
+  }
+
   async createCleaningCycle(payload: Record<string, unknown>) {
     const program = readString(payload.program) as CleaningProgram;
     if (!program) {
@@ -871,9 +920,11 @@ export class Phase2Service {
       throw badRequest("LOT_NUMBER_REQUIRED", "Le numero de lot est requis.");
     }
 
+    const stockLotId = readString(payload.stock_lot_id, payload.source_stock_lot_id) || null;
     const now = nowIso();
     const cycle = await prepareInsertDocument("cleaning_cycles", {
       cycle_number: await nextCleaningCycleNumber(),
+      stock_lot_id: stockLotId,
       reception_id: readString(payload.reception_id) || "",
       lot_number: lotNumber,
       variety: readString(payload.variety) || null,

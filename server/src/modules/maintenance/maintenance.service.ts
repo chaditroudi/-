@@ -132,7 +132,18 @@ export class MaintenanceService {
         { id: requestId },
         {
           $set: {
-            ...cleanPatch(payload, ["id", "request_number", "created_at"]),
+            ...cleanPatch(payload, [
+              "id",
+              "_id",
+              "request_number",
+              "created_at",
+              "status",
+              "approved_by",
+              "approved_at",
+              "approvals",
+              "workflow_history",
+              "current_approval_level",
+            ]),
             updated_at: new Date().toISOString(),
           },
         },

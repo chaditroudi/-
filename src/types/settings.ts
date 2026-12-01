@@ -420,7 +420,7 @@ export const FEATURE_META: Record<keyof SiteFeatures, { label: string; descripti
   stock_enabled: {
     label: 'Stock & Mouvements',
     description: 'Lots, inventaires, mouvements et traçabilité stock',
-    tab: 'stock-dashboard',
+    tab: 'storage',
   },
   supplier_master_enabled: {
     label: 'Référentiel fournisseurs',

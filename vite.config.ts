@@ -236,6 +236,34 @@ export default defineConfig(async ({ command, mode }) => {
         },
       }),
     ].filter(Boolean),
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("node_modules/react/") || id.includes("node_modules/react-dom/") || id.includes("node_modules/react-router")) {
+            return "vendor-react";
+          }
+          if (id.includes("node_modules/@radix-ui/") || id.includes("node_modules/cmdk/") || id.includes("node_modules/vaul/") || id.includes("node_modules/sonner/")) {
+            return "vendor-radix";
+          }
+          if (id.includes("node_modules/@reduxjs/") || id.includes("node_modules/react-redux/") || id.includes("node_modules/@tanstack/") || id.includes("node_modules/axios/")) {
+            return "vendor-state";
+          }
+          if (id.includes("node_modules/i18next") || id.includes("node_modules/react-i18next")) {
+            return "vendor-i18n";
+          }
+          if (id.includes("node_modules/react-hook-form/") || id.includes("node_modules/@hookform/") || id.includes("node_modules/zod/")) {
+            return "vendor-forms";
+          }
+          if (id.includes("node_modules/date-fns/")) {
+            return "vendor-date";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

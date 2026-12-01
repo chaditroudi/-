@@ -102,7 +102,7 @@ export function BrandingPanel({ settings }: Props) {
                 <img src={logoSrc} alt="Logo preview" className="h-16 object-contain" />
               </div>
               <p className="text-xs text-muted-foreground">
-                Ce logo sera utilisé dans le header, la sidebar, l’écran de connexion et les vues principales de l’application.
+                Ce logo sera utilisé dans la barre supérieure, l’écran de connexion et les vues principales de l’application.
               </p>
             </div>
           )}

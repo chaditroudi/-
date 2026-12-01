@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
-import { badRequest, notFound } from "../../core/app-error.js";
+import { badRequest, conflict, notFound } from "../../core/app-error.js";
 import { getCollectionModel, sanitizeDocument } from "../../db/dynamic-model.js";
+import { runInTransaction } from "../../db/transaction.js";
 
 const Missions = () => getCollectionModel("transport_missions");
 const Vehicles = () => getCollectionModel("transport_vehicles");
@@ -89,14 +90,25 @@ export class TransportService {
     if (driverId) update.driver_id = driverId;
     if (body.planned_departure_at) update.planned_departure_at = body.planned_departure_at;
 
-    await Missions().updateOne({ id: missionId }, { $set: update });
-
-    if (vehicleId) {
-      await Vehicles().updateOne({ id: vehicleId }, { $set: { status: "ASSIGNED", updated_at: now } });
-    }
-    if (driverId) {
-      await Drivers().updateOne({ id: driverId }, { $set: { status: "ASSIGNED", updated_at: now } });
-    }
+    await runInTransaction(async () => {
+      if (vehicleId) {
+        const claimedVehicle = await Vehicles()
+          .updateOne({ id: vehicleId, status: "AVAILABLE" }, { $set: { status: "ASSIGNED", updated_at: now } })
+          .exec();
+        if (Number(claimedVehicle.modifiedCount || 0) !== 1) {
+          throw conflict("VEHICLE_NOT_AVAILABLE", `Véhicule ${vehicleId} vient d'être assigné à une autre mission.`);
+        }
+      }
+      if (driverId) {
+        const claimedDriver = await Drivers()
+          .updateOne({ id: driverId, status: "AVAILABLE" }, { $set: { status: "ASSIGNED", updated_at: now } })
+          .exec();
+        if (Number(claimedDriver.modifiedCount || 0) !== 1) {
+          throw conflict("DRIVER_NOT_AVAILABLE", `Chauffeur ${driverId} vient d'être assigné à une autre mission.`);
+        }
+      }
+      await Missions().updateOne({ id: missionId }, { $set: update });
+    });
 
     return sanitizeDocument(await Missions().findOne({ id: missionId }).lean().exec()) as Record<string, unknown>;
   }

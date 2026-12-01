@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { badRequest, conflict, notFound } from "../../core/app-error.js";
 import { getCollectionModel, sanitizeDocument } from "../../db/dynamic-model.js";
 import { prepareInsertDocument } from "../../db/defaults.js";
+import { runInTransaction } from "../../db/transaction.js";
 import {
   assertMassBalanceClosed,
   loadConfiguredMassBalanceTolerancePct,
@@ -222,40 +223,42 @@ export class ProductionService {
       plan.push({ allocation, stockLot, allocatedKg, label });
     }
 
-    // Each allocation is claimed once: a double « Démarrer » or a retry never consumes twice.
-    for (const { allocation, stockLot, allocatedKg, label } of plan) {
-      const claimed = await Allocations()
-        .updateOne(
-          { id: allocation.id, consumed_at: null },
-          { $set: { consumed_at: now, consumed_kg: allocatedKg, updated_at: now } },
-        )
-        .exec();
-      if (Number(claimed.modifiedCount || 0) !== 1) continue;
-      try {
-        await changeStockLotQuantity(String(stockLot.id), -allocatedKg, now);
-      } catch (error) {
-        await Allocations()
-          .updateOne({ id: allocation.id }, { $set: { consumed_at: null, consumed_kg: null, updated_at: now } })
+    // Each allocation is claimed once inside a transaction: a double « Démarrer » or a retry never consumes twice.
+    await runInTransaction(async () => {
+      for (const { allocation, stockLot, allocatedKg, label } of plan) {
+        const claimed = await Allocations()
+          .updateOne(
+            { id: allocation.id, consumed_at: null },
+            { $set: { consumed_at: now, consumed_kg: allocatedKg, updated_at: now } },
+          )
           .exec();
-        throw error;
+        if (Number(claimed.modifiedCount || 0) !== 1) continue;
+        try {
+          await changeStockLotQuantity(String(stockLot.id), -allocatedKg, now);
+        } catch (error) {
+          await Allocations()
+            .updateOne({ id: allocation.id }, { $set: { consumed_at: null, consumed_kg: null, updated_at: now } })
+            .exec();
+          throw error;
+        }
+        const movement = await prepareInsertDocument("stock_movements", {
+          movement_type: "CONSOMMATION",
+          lot_id: stockLot.id,
+          product_id: stockLot.product_id ?? null,
+          quantity: allocatedKg,
+          unit: stockLot.unit ?? "kg",
+          document_type: "PRODUCTION_ORDER",
+          document_reference: orderNumber,
+          request_id: `production:${String(allocation.id)}:consume`,
+          performed_by: actor,
+          notes: `Consommation ${allocatedKg} kg du lot ${label} par l'OF ${orderNumber}`,
+          created_at: now,
+        });
+        await StockMovements().create([movement]);
       }
-      const movement = await prepareInsertDocument("stock_movements", {
-        movement_type: "CONSOMMATION",
-        lot_id: stockLot.id,
-        product_id: stockLot.product_id ?? null,
-        quantity: allocatedKg,
-        unit: stockLot.unit ?? "kg",
-        document_type: "PRODUCTION_ORDER",
-        document_reference: orderNumber,
-        request_id: `production:${String(allocation.id)}:consume`,
-        performed_by: actor,
-        notes: `Consommation ${allocatedKg} kg du lot ${label} par l'OF ${orderNumber}`,
-        created_at: now,
-      });
-      await StockMovements().create([movement]);
-    }
 
-    await Orders().updateOne({ id: orderId }, { $set: { status: "in_progress", actual_start_at: now, updated_at: now } });
+      await Orders().updateOne({ id: orderId }, { $set: { status: "in_progress", actual_start_at: now, updated_at: now } });
+    });
     return readOrder(orderId);
   }
 

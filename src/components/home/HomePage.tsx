@@ -149,20 +149,20 @@ export const HomePage = ({ onNavigate, accessibleTabs, canInspect, metrics, role
         </div>
         <div className="flex gap-2">
           {has("alerts") && (
-            <Button type="button" variant="outline" className="gap-1.5" onClick={() => onNavigate("alerts")}>
+            <Button type="button" variant="outline" className="min-h-11 gap-1.5" onClick={() => onNavigate("alerts")}>
               <AlertTriangle className="h-4 w-4" aria-hidden />
               {t("worker.alerts")}
               {(metrics.activeAlertsCount ?? 0) > 0 && <Badge variant="destructive" className="ms-1">{metrics.activeAlertsCount}</Badge>}
             </Button>
           )}
-          <Button type="button" variant="ghost" className="gap-1.5" onClick={() => onNavigate("home", { view: "fiches" })}>
+          <Button type="button" variant="ghost" className="min-h-11 gap-1.5" onClick={() => onNavigate("home", { view: "fiches" })}>
             <BookOpen className="h-4 w-4" aria-hidden />
             {t("worker.fiches")}
           </Button>
         </div>
       </header>
 
-      {stations.length > 1 && (
+      {(floor || !hubs?.length) && stations.length > 1 && (
         <section className="space-y-2">
           <h3 className="text-sm font-semibold text-muted-foreground">{t("worker.stations")}</h3>
           <StationChips stations={stations} onSelect={openStation} label={t("worker.stations")} />

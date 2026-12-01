@@ -164,6 +164,13 @@ export class ReceptionsController {
     return { data };
   }
 
+  @Get("receptions/:receptionId/stock-movements")
+  @Roles(...RECEPTION_READ_ROLES)
+  async listStockMovements(@Param("receptionId") receptionId: string) {
+    const data = await this.receptionsService.listReceptionStockMovements(receptionId);
+    return { data };
+  }
+
   @Get("receptions/:receptionId/qc-inspections")
   @Roles(...RECEPTION_READ_ROLES)
   async listQcInspections(@Param("receptionId") receptionId: string) {

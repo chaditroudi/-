@@ -80,6 +80,19 @@ export default function CustomersDashboard() {
 
   const isSaving = createCustomer.isPending || updateCustomer.isPending;
 
+  const renderCustomerActions = (c: Customer, sizeClass: string) => (
+    <div className="flex shrink-0 justify-end gap-1">
+      <Button variant="ghost" size="sm" className={sizeClass}
+        onClick={() => { setEditing(c); setDialogOpen(true); }} title="Modifier" aria-label={`Modifier ${c.name}`}>
+        <Pencil className="h-3.5 w-3.5" />
+      </Button>
+      <Button variant="ghost" size="sm" className={`${sizeClass} text-destructive hover:text-destructive`}
+        onClick={() => setDeleteTarget(c)} title="Supprimer" aria-label={`Supprimer ${c.name}`}>
+        <Trash2 className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  );
+
   return <DataState source={{ ...customerSource, updatedAt: customerSource.dataUpdatedAt }} data={customerSource.data} what="les clients" isEmpty={false}>{(
     <div className="flex flex-col gap-4 h-full">
       {customers.length > 0 && (
@@ -124,13 +137,67 @@ export default function CustomersDashboard() {
           </SelectContent>
         </Select>
 
-        <Button size="sm" className="h-9 gap-1" onClick={() => { setEditing(null); setDialogOpen(true); }}>
+        <Button size="sm" className="min-h-10 gap-1" onClick={() => { setEditing(null); setDialogOpen(true); }}>
           <Plus className="h-3.5 w-3.5" /> Nouveau client
         </Button>
       </div>
 
-      {/* Table */}
-      <div className="flex-1 overflow-auto rounded-xl border bg-card">
+      {/* Mobile cards (< md) */}
+      <div className="space-y-2.5 md:hidden">
+        {isLoading && (
+          <div className="rounded-xl border bg-card py-10 text-center text-sm text-muted-foreground">Chargement...</div>
+        )}
+        {!isLoading && filtered.length === 0 && (
+          <div className="rounded-xl border bg-card py-10 text-center text-sm text-muted-foreground">
+            {customers.length === 0
+              ? 'Aucun client. Créez votre premier client.'
+              : 'Aucun résultat pour cette recherche.'}
+          </div>
+        )}
+        {filtered.map((c) => (
+          <div key={c.id} className="rounded-xl border bg-card p-3.5 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-mono text-xs text-muted-foreground">{c.code}</span>
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-medium ${COUNTRY_BADGE[c.country] ?? ''}`}>
+                    {COUNTRY_LABEL[c.country] ?? c.country}
+                  </span>
+                  <Badge variant={c.is_active ? 'default' : 'secondary'}
+                    className={c.is_active ? 'bg-emerald-100 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : ''}>
+                    {c.is_active ? 'Actif' : 'Inactif'}
+                  </Badge>
+                </div>
+                <p className="mt-1 font-medium text-sm truncate">{c.name}</p>
+              </div>
+              {renderCustomerActions(c, 'h-10 w-10 p-0')}
+            </div>
+            {(c.contact_name || c.contact_email || c.contact_phone) && (
+              <div className="space-y-0.5 text-xs border-t pt-2">
+                {c.contact_name && <p className="font-medium text-foreground">{c.contact_name}</p>}
+                {c.contact_email && (
+                  <a href={`mailto:${c.contact_email}`} className="flex items-center gap-1 text-blue-600 hover:underline break-all">
+                    <Mail className="h-3 w-3 shrink-0" />{c.contact_email}
+                  </a>
+                )}
+                {c.contact_phone && (
+                  <p className="flex items-center gap-1 text-muted-foreground">
+                    <Phone className="h-3 w-3 shrink-0" />{c.contact_phone}
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground border-t pt-2">
+              <span>{LANG_LABEL[c.preferred_language] ?? c.preferred_language} · {c.preferred_currency}</span>
+              {c.preferred_incoterms && <span>· {c.preferred_incoterms}</span>}
+              {c.port_of_destination && <span>· {c.port_of_destination}</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Desktop Table (>= md) */}
+      <div className="hidden md:block flex-1 overflow-auto rounded-xl border bg-card">
         <table className="w-full text-sm">
           <thead className="border-b bg-muted/30 sticky top-0">
             <tr>
@@ -198,16 +265,7 @@ export default function CustomersDashboard() {
                   </Badge>
                 </td>
                 <td className="px-4 py-2.5">
-                  <div className="flex justify-end gap-1">
-                    <Button variant="ghost" size="sm" className="h-9 w-9 p-0"
-                      onClick={() => { setEditing(c); setDialogOpen(true); }} title="Modifier">
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button variant="ghost" size="sm" className="h-9 w-9 p-0 text-destructive hover:text-destructive"
-                      onClick={() => setDeleteTarget(c)} title="Supprimer">
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
+                  {renderCustomerActions(c, 'h-9 w-9 p-0')}
                 </td>
               </tr>
             ))}

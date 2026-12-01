@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PRODUCT } from '@/lib/productMeta';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { BrandLogo } from '@/components/branding/BrandLogo';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
-import { useToast } from '@/hooks/use-toast';
+import { toast } from 'sonner';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { useBranding } from '@/hooks/useBranding';
 import { cn } from '@/lib/utils';
@@ -16,9 +16,14 @@ import { cn } from '@/lib/utils';
 export default function Auth() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { toast } = useToast();
+  const location = useLocation();
   const { signIn, user, isLoading: isAuthLoading } = useAuthContext();
   const { companyName, companyShortName } = useBranding();
+
+  const redirectTo = useMemo(() => {
+    const raw = (location.state as { from?: unknown } | null)?.from;
+    return typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('/auth') ? raw : '/';
+  }, [location.state]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -29,8 +34,8 @@ export default function Auth() {
   const isRTL = i18n.language.startsWith('ar');
 
   useEffect(() => {
-    if (!isAuthLoading && user) navigate('/');
-  }, [user, isAuthLoading, navigate]);
+    if (!isAuthLoading && user) navigate(redirectTo, { replace: true });
+  }, [user, isAuthLoading, navigate, redirectTo]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,16 +43,12 @@ export default function Auth() {
     setFormError(null);
     try {
       await signIn(email, password);
-      toast({ title: t('messages.saveSuccess'), description: t('home.welcome') });
-      navigate('/');
+      toast.success(t('messages.saveSuccess'), { description: t('home.welcome') });
+      navigate(redirectTo, { replace: true });
     } catch (err: any) {
       const message = err?.message || t('messages.loadError');
       setFormError(message);
-      toast({
-        title: t('common.error'),
-        description: message,
-        variant: 'destructive',
-      });
+      toast.error(t('common.error'), { description: message });
     } finally {
       setPending(false);
     }

@@ -239,14 +239,6 @@
     background: hsl(var(--background));
   }
 
-  /* ── Shadow system ── */
-  .shadow-xs { box-shadow: none; }
-  .shadow-card { box-shadow: none; }
-  .shadow-card-hover { box-shadow: none; }
-  .shadow-header { box-shadow: 0 1px 0 hsl(var(--border)); }
-  .shadow-primary-glow { box-shadow: none; }
-  .shadow-elegant { box-shadow: none; }
-
   .glass-panel {
     background: hsl(var(--card));
     border: 1px solid hsl(var(--border));
@@ -413,56 +405,6 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   SIDEBAR — gradient override
-   Tailwind's bg-sidebar points to hsl(--sidebar-background).
-   The style prop on <Sidebar> hits the outer wrapper only, so
-   we must target the inner panel directly via data attribute.
-   ═══════════════════════════════════════════════════════════════ */
-[data-sidebar="sidebar"] {
-  background: hsl(var(--sidebar-background));
-}
-
-/* Sidebar scrollable area */
-[data-sidebar="sidebar"] > .overflow-auto,
-[data-sidebar="sidebar"] > [data-sidebar="content"] {
-  background: transparent;
-}
-
-/* Shared surfaces used by every module that renders a table or dialog. */
-@layer components {
-  .bg-shell table {
-    width: 100%;
-    border-collapse: separate;
-    border-spacing: 0;
-    font-size: 0.9375rem;
-  }
-  .bg-shell thead th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    background: hsl(var(--muted));
-    color: hsl(var(--muted-foreground));
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0;
-    text-align: start;
-    padding: 0.65rem 0.75rem;
-    border-bottom: 1px solid hsl(var(--border));
-  }
-  .bg-shell tbody td {
-    padding: 0.7rem 0.75rem;
-    border-bottom: 1px solid hsl(var(--border));
-    vertical-align: middle;
-  }
-  .bg-shell tbody tr:hover td {
-    background: hsl(var(--accent) / 0.55);
-  }
-  .bg-shell [role="dialog"] {
-    border-radius: var(--radius-lg);
-  }
-}
-
-/* ═══════════════════════════════════════════════════════════════
    SCROLLBAR
    ═══════════════════════════════════════════════════════════════ */
 ::-webkit-scrollbar        { width: 8px; height: 8px; }
@@ -498,7 +440,6 @@ html, body {
    ═══════════════════════════════════════════════════════════════ */
 @media (max-width: 640px) {
   .hide-mobile { display: none !important; }
-  .p-6         { padding: 1rem; }
   h1 { font-size: 1.25rem; }
   h2 { font-size: 1.125rem; }
 }

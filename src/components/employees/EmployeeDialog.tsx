@@ -1,5 +1,5 @@
 import type { ActorRole } from '@/types/roles';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -22,12 +22,8 @@ interface EmployeeDialogProps {
   onSave: (data: CreateEmployeeData | UpdateEmployeeData) => Promise<void>;
 }
 
-export function EmployeeDialog({ open, onOpenChange, employeeId, employees, onSave }: EmployeeDialogProps) {
-  const { t } = useTranslation();
-  const isEditing = !!employeeId;
-  const employee = employeeId ? employees.find(e => e.id === employeeId) : null;
-
-  const employeeSchema = z.object({
+const buildEmployeeSchema = (t: (key: string, opts?: Record<string, unknown>) => string, isEditing: boolean) =>
+  z.object({
     first_name: z.string().min(2, t('validation.minLength', { min: 2 })),
     last_name: z.string().min(2, t('validation.minLength', { min: 2 })),
     email: z.string().email(t('validation.invalidEmail')).optional().or(z.literal('')),
@@ -43,34 +39,24 @@ export function EmployeeDialog({ open, onOpenChange, employeeId, employees, onSa
     access_password: z.string().optional(),
     confirm_access_password: z.string().optional(),
   }).superRefine((data, ctx) => {
-    if (isEditing || !data.create_access_account) {
-      return;
-    }
-
+    if (isEditing || !data.create_access_account) return;
     if (!data.email) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['email'],
-        message: 'Email requis pour creer un acces.',
-      });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['email'], message: 'Email requis pour creer un acces.' });
     }
-
     if (!data.access_password || data.access_password.length < 6) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['access_password'],
-        message: 'Mot de passe temporaire de 6 caracteres minimum.',
-      });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['access_password'], message: 'Mot de passe temporaire de 6 caracteres minimum.' });
     }
-
     if (data.access_password !== data.confirm_access_password) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['confirm_access_password'],
-        message: 'Les mots de passe doivent etre identiques.',
-      });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['confirm_access_password'], message: 'Les mots de passe doivent etre identiques.' });
     }
   });
+
+export function EmployeeDialog({ open, onOpenChange, employeeId, employees, onSave }: EmployeeDialogProps) {
+  const { t } = useTranslation();
+  const isEditing = !!employeeId;
+  const employee = employeeId ? employees.find(e => e.id === employeeId) : null;
+
+  const employeeSchema = useMemo(() => buildEmployeeSchema(t, isEditing), [t, isEditing]);
 
   type EmployeeFormData = z.infer<typeof employeeSchema>;
 
@@ -188,7 +174,7 @@ export function EmployeeDialog({ open, onOpenChange, employeeId, employees, onSa
                 </FormItem>
               )} />
               <FormField control={form.control} name="hourly_rate" render={({ field }) => (
-                <FormItem><FormLabel>{t('employees.hourlyRate')} (€)</FormLabel><FormControl><Input type="number" step="0.01" {...field} /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>{t('employees.hourlyRate')} (TND)</FormLabel><FormControl><Input type="number" step="0.01" {...field} /></FormControl><FormMessage /></FormItem>
               )} />
             </div>
             <FormField control={form.control} name="supervisor_id" render={({ field }) => (

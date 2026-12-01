@@ -372,7 +372,8 @@ export class NotificationsService {
     const entityId = readString(opts?.entityId);
 
     if (entityType) {
-      filter.entity_type = new RegExp(`^${entityType}$`, "i");
+      const escaped = entityType.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.entity_type = new RegExp(`^${escaped}$`, "i");
     }
     if (entityId) {
       filter.entity_id = entityId;

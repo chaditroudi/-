@@ -108,6 +108,16 @@ export class ProductionController {
     return { data: await this.productionService.listAllocations(orderId) };
   }
 
+  @Post("allocations")
+  @Roles(...PRODUCTION_ROLES)
+  async createAllocation(@Body() body: any, @Req() req: any) {
+    const orderId = String(body?.production_order_id || "").trim();
+    if (!orderId) throw badRequest("ORDER_REQUIRED", "production_order_id est requis.");
+    const lotId = body?.reception_lot_id ?? body?.lot_id;
+    const allocatedKg = body?.allocated_quantity ?? body?.allocated_kg;
+    return { data: await this.productionService.allocateLot(orderId, { lot_id: lotId, allocated_kg: allocatedKg }, actorOf(req)) };
+  }
+
   @Delete("allocations/:id")
   @Roles(...PRODUCTION_ROLES)
   async deleteAllocation(@Param("id") id: string, @Req() req: any) {

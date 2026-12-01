@@ -13,7 +13,7 @@ const entityRouteMap: Record<string, string> = {
   // L'onglet Lots Qualité a été supprimé — la QC des lots vit sous Réception.
   batch: buildTabRoute('receptions'),
   batches: buildTabRoute('receptions'),
-  stock: buildTabRoute('stock-dashboard'),
+  stock: buildTabRoute('storage'),
   stock_lot: buildTabRoute('storage'),
   storage: buildTabRoute('storage'),
   storage_location: buildTabRoute('storage'),
@@ -39,7 +39,7 @@ const categoryRouteMap: Record<string, string> = {
   production: buildTabRoute('production'),
   packaging: buildTabRoute('packaging'),
   stockage: buildTabRoute('storage'),
-  stock: buildTabRoute('stock-dashboard'),
+  stock: buildTabRoute('storage'),
   logistics: buildTabRoute('logistics'),
   purchasing: buildTabRoute('purchasing'),
   maintenance: buildTabRoute('maintenance'),

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DataState } from '@/components/shared/DataState';
 import { toast } from "sonner";
 import {
@@ -179,12 +179,29 @@ const OccupancyBar = ({ pct, className }: { pct: number; className?: string }) =
 interface StorageZonesOverviewProps {
   canManage?: boolean;
   defaultTab?: string;
+  focus?: string;
 }
 
-export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard" }: StorageZonesOverviewProps) => {
-  const [tab, setTab] = useState(defaultTab === "lots" ? "lots" : defaultTab === "movements" ? "mouvements" : "dashboard");
+const resolveStorageTab = (value?: string) => {
+  if (value === "lots" || value === "quarantine") return "lots";
+  if (value === "movements" || value === "mouvements") return "mouvements";
+  if (value === "zones") return "zones";
+  if (value === "conditions") return "conditions";
+  if (value === "gestion") return "gestion";
+  return "dashboard";
+};
+
+export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard", focus }: StorageZonesOverviewProps) => {
+  const initialKey = focus || defaultTab;
+  const [tab, setTab] = useState(() => resolveStorageTab(initialKey));
   const [lotSearch, setLotSearch] = useState("");
-  const [lotStatusFilter, setLotStatusFilter] = useState("all");
+  const [lotStatusFilter, setLotStatusFilter] = useState(() => (focus === "quarantine" ? "EN_QUARANTAINE" : "all"));
+
+  useEffect(() => {
+    const key = focus || defaultTab;
+    if (key) setTab(resolveStorageTab(key));
+    if (focus === "quarantine") setLotStatusFilter("EN_QUARANTAINE");
+  }, [focus, defaultTab]);
   const [lotPage, setLotPage] = useState(0);
   const [traceLot, setTraceLot] = useState("");
   const [selectedZoneId, setSelectedZoneId] = useState("all");

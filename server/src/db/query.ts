@@ -4,12 +4,26 @@ type QueryFilter = {
   value: unknown;
 };
 
+const SAFE_FIELD = /^[A-Za-z_][A-Za-z0-9_.]*$/;
+
+const sanitizeScalarOrArray = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(sanitizeScalarOrArray);
+  if (value && typeof value === "object") {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (!k.startsWith("$") && !k.includes(".")) clean[k] = sanitizeScalarOrArray(v);
+    }
+    return clean;
+  }
+  return value;
+};
+
 const normalizeValue = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(normalizeValue);
   if (value === "true") return true;
   if (value === "false") return false;
   if (value === "null") return null;
-  return value;
+  return sanitizeScalarOrArray(value);
 };
 
 const parseOrExpression = (expression: string) => {
@@ -22,6 +36,7 @@ const parseOrExpression = (expression: string) => {
       if (!match) return null;
 
       const [, field, operator, rawValue] = match;
+      if (!SAFE_FIELD.test(field)) return null;
       const value = operator === "in" ? rawValue.split(";").map((item) => normalizeValue(item)) : normalizeValue(rawValue);
 
       if (operator === "eq") return { [field]: value };
@@ -44,7 +59,7 @@ export const buildMongoFilter = (filters: QueryFilter[] = []) => {
       return;
     }
 
-    if (!filter.column) return;
+    if (!filter.column || !SAFE_FIELD.test(filter.column)) return;
 
     const value = normalizeValue(filter.value);
     if (filter.type === "eq") {
@@ -73,6 +88,6 @@ export const buildMongoFilter = (filters: QueryFilter[] = []) => {
 };
 
 export const buildSort = (orderBy?: { column?: string; ascending?: boolean }) => {
-  if (!orderBy?.column) return undefined;
+  if (!orderBy?.column || !SAFE_FIELD.test(orderBy.column)) return undefined;
   return { [orderBy.column]: orderBy.ascending === false ? -1 : 1 };
 };

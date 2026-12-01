@@ -49,18 +49,18 @@ export const TopHeader = ({
   return (
     <header className="sticky top-0 z-40 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
       <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-2 px-3 sm:gap-3 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2.5">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary p-1.5 shadow-sm">
             <BrandLogo className="h-full w-full" imgClassName="h-full w-full rounded-lg object-contain" alt={companyName} />
           </span>
-          <div className="hidden min-w-0 sm:block">
+          <div className="hidden min-w-0 max-w-[13rem] sm:block">
             <p className="truncate font-display text-base font-semibold leading-tight">{companyName}</p>
             <p className="truncate text-xs text-muted-foreground">{[plantName, station].filter(Boolean).join(" · ") || title}</p>
           </div>
         </div>
 
         {managed && (
-          <nav aria-label={t("hubs.navLabel")} className="ms-2 hidden min-w-0 items-center gap-1 lg:flex">
+          <nav aria-label={t("hubs.navLabel")} className="ms-1 hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-hide lg:flex">
             {hubs!.map((hub) => {
               const active = hub.id === activeHub?.id;
               return (
@@ -71,11 +71,11 @@ export const TopHeader = ({
                   aria-current={active ? "page" : undefined}
                   onClick={() => onOpenHub(hub)}
                   className={cn(
-                    "flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm font-semibold transition-colors",
+                    "flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-semibold transition-colors",
                     active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
                   )}
                 >
-                  <hub.icon className="h-4 w-4" aria-hidden />
+                  <hub.icon className="h-4 w-4 shrink-0" aria-hidden />
                   {t(hub.labelKey, { defaultValue: hub.label })}
                 </button>
               );
@@ -84,19 +84,19 @@ export const TopHeader = ({
         )}
 
         <h1 className={cn("min-w-0 flex-1 truncate font-display text-lg font-semibold sm:hidden", managed && "lg:hidden")}>{title}</h1>
-        <span className="hidden flex-1 sm:block" />
+        <span className={cn("hidden flex-1 sm:block", managed && "lg:hidden")} />
 
         <button
           type="button"
           onClick={openSearch}
           aria-label={t("header.searchLong")}
-          className="hidden h-11 w-56 items-center gap-2 rounded-full border border-border bg-secondary px-4 text-sm text-muted-foreground hover:text-foreground xl:flex"
+          className="hidden h-11 w-48 shrink-0 items-center gap-2 rounded-full border border-border bg-secondary px-3.5 text-sm text-muted-foreground hover:text-foreground xl:flex 2xl:w-56"
         >
           <Search className="h-4 w-4 shrink-0" />
           <span className="flex-1 truncate text-start">{t("header.search")}</span>
           <kbd className="text-xs">Ctrl K</kbd>
         </button>
-        <Button variant="ghost" size="icon" onClick={openSearch} aria-label={t("header.search")} className="h-11 w-11 rounded-full xl:hidden">
+        <Button variant="ghost" size="icon" onClick={openSearch} aria-label={t("header.search")} className="h-11 w-11 shrink-0 rounded-full xl:hidden">
           <Search className="h-5 w-5" />
         </Button>
 
@@ -123,11 +123,11 @@ export const TopHeader = ({
                   aria-current={active ? "page" : undefined}
                   onClick={() => onOpenDestination(dest)}
                   className={cn(
-                    "flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors pointer-coarse:h-11",
+                    "flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors",
                     active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground hover:border-primary/40 hover:bg-accent",
                   )}
                 >
-                  <dest.icon className="h-4 w-4" aria-hidden />
+                  <dest.icon className="h-4 w-4 shrink-0" aria-hidden />
                   {t(dest.labelKey, { defaultValue: dest.label })}
                 </button>
               );

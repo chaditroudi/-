@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from "@nestjs/common";
 
@@ -23,6 +24,17 @@ const PURCHASING_ROLES = [
   "directeur_general",
   "administrateur_systeme",
 ];
+
+const FINANCE_PAYMENT_ROLES = [
+  "daf",
+  "directeur_financier",
+  "directeur_general",
+  "directeur_usine",
+  "administrateur_systeme",
+];
+
+const actorFromReq = (req: any, fallback?: string) =>
+  String(req?.auth?.user?.id || req?.auth?.user?.email || fallback || "").trim();
 
 const pub = (table: string, action: RealtimeDbAction, row: Record<string, unknown>) =>
   publishRealtimeDbChange({
@@ -137,9 +149,10 @@ export class P2PController {
   @Roles(...PURCHASING_ROLES)
   async releaseQuarantine(
     @Param("id") id: string,
-    @Body() body: { decision: string; by: string; notes?: string },
+    @Req() req: any,
+    @Body() body: { decision: string; by?: string; notes?: string },
   ) {
-    const result = await this.service.releaseQuarantine(id, body.decision, body.by, body.notes);
+    const result = await this.service.releaseQuarantine(id, body.decision, actorFromReq(req, body.by), body.notes);
     pub("p2p_goods_receipts", "UPDATE", result as Record<string, unknown> ?? {});
     return { data: result };
   }
@@ -191,23 +204,25 @@ export class P2PController {
   }
 
   @Post("invoices/:id/approve-payment")
-  @Roles(...PURCHASING_ROLES)
+  @Roles(...FINANCE_PAYMENT_ROLES)
   async approvePayment(
     @Param("id") id: string,
-    @Body() body: { by: string },
+    @Req() req: any,
+    @Body() body: { by?: string },
   ) {
-    const result = await this.service.approvePayment(id, body.by);
+    const result = await this.service.approvePayment(id, actorFromReq(req, body?.by));
     pub("p2p_invoices", "UPDATE", result as Record<string, unknown> ?? {});
     return { data: result };
   }
 
   @Post("invoices/:id/mark-paid")
-  @Roles(...PURCHASING_ROLES)
+  @Roles(...FINANCE_PAYMENT_ROLES)
   async markPaid(
     @Param("id") id: string,
-    @Body() body: { payment_reference?: string; paymentRef?: string; by: string },
+    @Req() req: any,
+    @Body() body: { payment_reference?: string; paymentRef?: string; by?: string },
   ) {
-    const result = await this.service.markPaid(id, body.payment_reference ?? body.paymentRef ?? "", body.by);
+    const result = await this.service.markPaid(id, body.payment_reference ?? body.paymentRef ?? "", actorFromReq(req, body?.by));
     pub("p2p_invoices", "UPDATE", result as Record<string, unknown> ?? {});
     return { data: result };
   }

@@ -60,6 +60,97 @@ export const PurchaseOrdersList = ({
     (o.variety || '').toLowerCase().includes(search.toLowerCase())
   );
 
+  const computeOrderMeta = (order: PurchaseOrder) => {
+    const totalOrdered = (order.lines || []).reduce((sum, l) => sum + Number(l.confirmed_quantity ?? (l.quantity || 0)), 0);
+    const totalReceived = (order.lines || []).reduce((sum, l) => sum + Number(l.received_quantity || 0), 0);
+    const receptionPct = totalOrdered > 0 ? Math.min(100, (totalReceived / totalOrdered) * 100) : 0;
+    const needsApproval = Boolean(order.approval_required ?? Number(order.total_amount || 0) >= 50000);
+    const isApproved = Boolean(order.approved_by);
+    const isOpenForDelivery = ['sent', 'confirmed', 'partially_received'].includes(order.status);
+    const lateDays = isOpenForDelivery && order.expected_delivery_date && receptionPct < 100
+      ? Math.floor((Date.now() - new Date(order.expected_delivery_date).getTime()) / 86_400_000)
+      : 0;
+    return { totalOrdered, totalReceived, receptionPct, needsApproval, isApproved, lateDays, isLate: lateDays > 0 };
+  };
+
+  const renderOrderActions = (order: PurchaseOrder, needsApproval: boolean, isApproved: boolean) => (
+    <div className="flex justify-end gap-1 flex-wrap">
+      <Button variant="ghost" size="icon" className="h-9 w-9" onClick={() => onView(order)} title="Voir détails">
+        <Eye className="h-4 w-4" />
+      </Button>
+      {order.status === 'draft' && (
+        <>
+          {needsApproval && !isApproved && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 text-emerald-600"
+              onClick={() => setApproveDialog({ order, name: '' })}
+              title="Validation interne Direction"
+            >
+              <ShieldCheck className="h-4 w-4" />
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 text-blue-600"
+            onClick={() => onSend(order.id)}
+            disabled={needsApproval && !isApproved}
+            title="Soumettre au fournisseur"
+          >
+            <Send className="h-4 w-4" />
+          </Button>
+          <Button variant="ghost" size="icon" className="h-9 w-9" onClick={() => onEdit(order)} title="Modifier">
+            <Edit2 className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9"
+            onClick={() => setDeleteDialog(order)}
+            title="Supprimer"
+          >
+            <Trash2 className="h-4 w-4 text-destructive" />
+          </Button>
+        </>
+      )}
+      {order.status === 'submitted' && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9 text-green-600"
+          onClick={() => onConfirm(order.id)}
+          title="Marquer confirmé par fournisseur"
+        >
+          <Check className="h-4 w-4" />
+        </Button>
+      )}
+      {(order.status === 'confirmed' || order.status === 'partially_delivered' || order.status === 'on_hold') && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9 text-orange-600"
+          onClick={() => onReceive(order)}
+          title="Réceptionner"
+        >
+          <PackageCheck className="h-4 w-4" />
+        </Button>
+      )}
+      {order.status === 'invoiced' && onClose && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9 text-slate-600"
+          onClick={() => onClose(order.id)}
+          title="Clôturer le BC"
+        >
+          <Lock className="h-4 w-4" />
+        </Button>
+      )}
+    </div>
+  );
+
   return (
     <>
       <Card>
@@ -88,7 +179,72 @@ export const PurchaseOrdersList = ({
             </div>
           </div>
 
-          <div className="rounded-md border">
+          {/* Mobile cards (< md) */}
+          <div className="space-y-2.5 md:hidden">
+            {isLoading && filtered.length === 0 ? (
+              <div className="rounded-lg border py-8 text-center text-sm text-muted-foreground">
+                Chargement des bons de commande...
+              </div>
+            ) : errorMessage && filtered.length === 0 ? (
+              <div className="rounded-lg border py-8 text-center text-sm text-destructive">
+                Impossible de charger les bons de commande: {errorMessage}
+              </div>
+            ) : filtered.length === 0 ? (
+              <div className="rounded-lg border py-8 text-center text-sm text-muted-foreground">
+                Aucun bon de commande trouvé
+              </div>
+            ) : (
+              filtered.map((order) => {
+                const { totalOrdered, totalReceived, receptionPct, needsApproval, isApproved, lateDays, isLate } = computeOrderMeta(order);
+                return (
+                  <div key={order.id} className={`rounded-xl border p-3.5 space-y-2.5 ${isLate ? 'bg-red-50/50 border-red-200' : 'bg-card'}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-sm font-semibold">{order.order_number}</span>
+                          {order.order_type && (
+                            <Badge className={`${orderTypeColors[order.order_type]} text-white text-xs py-0`}>
+                              {orderTypeLabels[order.order_type]}
+                            </Badge>
+                          )}
+                          {isLate && <Badge className="bg-red-600 text-white text-xs py-0">Retard {lateDays} j</Badge>}
+                        </div>
+                        <p className="text-sm font-medium truncate">{order.supplier?.name || '—'}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {format(new Date(order.order_date), 'dd/MM/yyyy', { locale: fr })}
+                          {order.variety ? ` · ${order.variety}` : ''}
+                          {order.expected_delivery_date ? ` · Liv. ${format(new Date(order.expected_delivery_date), 'dd/MM', { locale: fr })}` : ''}
+                        </p>
+                      </div>
+                      <div className="text-end shrink-0 space-y-1">
+                        <div className="text-sm font-semibold">{order.total_amount?.toFixed(2)} {order.currency}</div>
+                        <Badge className={`${purchaseOrderStatusColors[order.status]} text-white text-xs`}>
+                          {purchaseOrderStatusLabels[order.status]}
+                        </Badge>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${receptionPct >= 100 ? 'bg-green-500' : receptionPct > 0 ? 'bg-orange-400' : 'bg-muted-foreground/20'}`}
+                          style={{ width: `${receptionPct}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                        <span>{order.lines?.length || 0} articles · {receptionPct.toFixed(0)}% ({totalReceived.toFixed(1)}/{totalOrdered.toFixed(1)} kg)</span>
+                        {needsApproval && <span>{isApproved ? `✓ ${order.approved_by}` : 'Direction requise'}</span>}
+                      </div>
+                    </div>
+                    <div className="border-t pt-2">
+                      {renderOrderActions(order, needsApproval, isApproved)}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="hidden md:block rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -124,18 +280,7 @@ export const PurchaseOrdersList = ({
                   </TableRow>
                 ) : (
                   filtered.map((order) => {
-                    const totalOrdered = (order.lines || []).reduce((sum, l) => sum + Number(l.confirmed_quantity ?? (l.quantity || 0)), 0);
-                    const totalReceived = (order.lines || []).reduce((sum, l) => sum + Number(l.received_quantity || 0), 0);
-                    const receptionPct = totalOrdered > 0 ? Math.min(100, (totalReceived / totalOrdered) * 100) : 0;
-                    const needsApproval = Boolean(order.approval_required ?? Number(order.total_amount || 0) >= 50000);
-                    const isApproved = Boolean(order.approved_by);
-                    // Alerte retard : date de livraison dépassée sans réception complète
-                    // sur un BC encore ouvert (envoyé/confirmé/partiel).
-                    const isOpenForDelivery = ['sent', 'confirmed', 'partially_received'].includes(order.status);
-                    const lateDays = isOpenForDelivery && order.expected_delivery_date && receptionPct < 100
-                      ? Math.floor((Date.now() - new Date(order.expected_delivery_date).getTime()) / 86_400_000)
-                      : 0;
-                    const isLate = lateDays > 0;
+                    const { totalOrdered, totalReceived, receptionPct, needsApproval, isApproved, lateDays, isLate } = computeOrderMeta(order);
 
                     return (
                       <TableRow key={order.id} className={isLate ? 'bg-red-50/50' : undefined}>
@@ -223,85 +368,7 @@ export const PurchaseOrdersList = ({
                           </div>
                         </TableCell>
                         <TableCell className="text-end">
-                          <div className="flex justify-end gap-1">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => onView(order)}
-                              title="Voir détails"
-                            >
-                              <Eye className="h-4 w-4" />
-                            </Button>
-                            {order.status === 'draft' && (
-                              <>
-                                {needsApproval && !isApproved && (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="text-emerald-600"
-                                    onClick={() => setApproveDialog({ order, name: '' })}
-                                    title="Validation interne Direction"
-                                  >
-                                    <ShieldCheck className="h-4 w-4" />
-                                  </Button>
-                                )}
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="text-blue-600"
-                                  onClick={() => onSend(order.id)}
-                                  disabled={needsApproval && !isApproved}
-                                  title="Soumettre au fournisseur"
-                                >
-                                  <Send className="h-4 w-4" />
-                                </Button>
-                                <Button variant="ghost" size="icon" onClick={() => onEdit(order)} title="Modifier">
-                                  <Edit2 className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => setDeleteDialog(order)}
-                                  title="Supprimer"
-                                >
-                                  <Trash2 className="h-4 w-4 text-destructive" />
-                                </Button>
-                              </>
-                            )}
-                            {order.status === 'submitted' && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="text-green-600"
-                                onClick={() => onConfirm(order.id)}
-                                title="Marquer confirmé par fournisseur"
-                              >
-                                <Check className="h-4 w-4" />
-                              </Button>
-                            )}
-                            {(order.status === 'confirmed' || order.status === 'partially_delivered' || order.status === 'on_hold') && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="text-orange-600"
-                                onClick={() => onReceive(order)}
-                                title="Réceptionner"
-                              >
-                                <PackageCheck className="h-4 w-4" />
-                              </Button>
-                            )}
-                            {order.status === 'invoiced' && onClose && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="text-slate-600"
-                                onClick={() => onClose(order.id)}
-                                title="Clôturer le BC"
-                              >
-                                <Lock className="h-4 w-4" />
-                              </Button>
-                            )}
-                          </div>
+                          {renderOrderActions(order, needsApproval, isApproved)}
                         </TableCell>
                       </TableRow>
                     );

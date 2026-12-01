@@ -312,6 +312,25 @@ export const approveWorkflow = (
   };
 };
 
+const assertCanActAtCurrentStage = (
+  def: WorkflowDefinition,
+  state: GenericWorkflowState,
+  from: string,
+  membership: ReturnType<typeof assertActor>,
+) => {
+  const required = requiredLevels(def, state);
+  const signed = signedLevels(state);
+  const stageByStatus = required.find(
+    (level) => level.pendingStatus === from || (level.acceptFrom ?? []).includes(from),
+  );
+  const nextStep = stageByStatus ?? required.find((level) => !signed.includes(level.level));
+  if (!nextStep) return;
+  const department = departmentForLevel(def, nextStep, state);
+  if (!nextStep.canApprove(membership, department, state)) {
+    throw forbidden(nextStep.forbiddenMessage(department));
+  }
+};
+
 export const rejectWorkflow = (
   def: WorkflowDefinition,
   state: GenericWorkflowState,
@@ -329,6 +348,7 @@ export const rejectWorkflow = (
   if (!def.actionableStatuses.includes(from)) {
     throw badRequest("INVALID_TRANSITION", `Rejet impossible depuis le statut ${from}.`);
   }
+  assertCanActAtCurrentStage(def, state, from, membership);
 
   const to = def.rejectedStatus;
   const transition = buildTransitionRecord({
@@ -372,6 +392,7 @@ export const returnWorkflow = (
   if (!def.actionableStatuses.includes(from)) {
     throw badRequest("INVALID_TRANSITION", `Retour impossible depuis le statut ${from}.`);
   }
+  assertCanActAtCurrentStage(def, state, from, membership);
 
   const to = def.returnedStatus;
   const transition = buildTransitionRecord({

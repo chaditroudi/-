@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 
-import { badRequest, notFound } from "../../core/app-error.js";
+import { badRequest, conflict, notFound } from "../../core/app-error.js";
 import { prepareInsertDocument } from "../../db/defaults.js";
 import { getCollectionModel, sanitizeDocument } from "../../db/dynamic-model.js";
 import { lotLifecycleService } from "../trust/lot-lifecycle.service.js";
@@ -794,7 +794,7 @@ export class PackagingService {
     return sanitizeDocument(palette);
   }
 
-  async sealPalette(id: string, payload: Record<string, unknown>) {
+  async sealPalette(id: string, payload: Record<string, unknown>, attempt = 0) {
     const existing = sanitizeDocument(await PackagingPalettes().findOne({ id }).lean().exec()) as PackagingPaletteRow | null;
     if (!existing) throw notFound("PACKAGING_PALETTE_NOT_FOUND", "Palette introuvable.");
 
@@ -874,7 +874,10 @@ export class PackagingService {
       )
       .exec();
     if (Number(claimed.modifiedCount || 0) !== 1) {
-      return this.sealPalette(id, payload);
+      if (attempt >= 1) {
+        throw conflict("PALETTE_SEAL_CONFLICT", "La palette vient d'être modifiée par une autre requête.");
+      }
+      return this.sealPalette(id, payload, attempt + 1);
     }
 
     let createdLotId: string | null = null;
@@ -893,6 +896,8 @@ export class PackagingService {
       let variety: string | null = order.grade ? `Grade ${order.grade}` : null;
       let originCountry = "TN";
       let sourceReceptionId: string | null = null;
+      let parentStockLotId: string | null = null;
+      let receptionLotId: string | null = null;
 
       if (order.source_sublot_id) {
         const sublot = sanitizeDocument(
@@ -908,16 +913,49 @@ export class PackagingService {
         }
       }
 
+      const sourceStockLot = order.source_lot_number
+        ? sanitizeDocument(
+            await StockLots()
+              .findOne({ lot_number: order.source_lot_number, source_stage: "TRIAGE" })
+              .lean()
+              .exec(),
+          ) as Record<string, unknown> | null
+        : null;
+      if (sourceStockLot) {
+        parentStockLotId = readString(sourceStockLot.id) || null;
+        receptionLotId = readString(sourceStockLot.reception_lot_id) || null;
+        sourceReceptionId = sourceReceptionId || readString(sourceStockLot.source_reception_id) || null;
+      }
+      if (!receptionLotId) {
+        receptionLotId = await lotLifecycleService.resolveReceptionLotId({
+          lotNumber: readString(sourceStockLot?.source_lot_internal, order.source_lot_number),
+          receptionId: sourceReceptionId,
+        });
+      }
+
       const netKg = readNumber(palette.net_weight_kg);
       if (netKg <= 0) {
         throw badRequest("PALETTE_NET_WEIGHT_REQUIRED", "Le poids net de la palette est requis pour créer le stock PF.");
       }
+
+      const orderRecord = order as Record<string, unknown>;
+      const orderCostPerKg = readNumber(orderRecord.cost_tnd_per_kg);
+      const orderTotalCost = readNumber(orderRecord.total_cost_tnd);
+      const orderProducedKg = readNumber(orderRecord.produced_kg);
+      const pfCostPerKg =
+        orderCostPerKg > 0
+          ? orderCostPerKg
+          : orderTotalCost > 0 && orderProducedKg > 0
+            ? Number((orderTotalCost / orderProducedKg).toFixed(4))
+            : null;
 
       const newLot = await prepareInsertDocument("stock_lots", {
         lot_number: sscc || paletteNumber,
         product_id: null,
         source_stage: "PACKAGING",
         packaging_palette_id: id,
+        parent_stock_lot_id: parentStockLotId,
+        reception_lot_id: receptionLotId,
         source_lot_internal: order.source_lot_number ?? null,
         variety,
         origin_country: originCountry,
@@ -929,6 +967,8 @@ export class PackagingService {
         reception_date: now.slice(0, 10),
         packaging_date: now.slice(0, 10),
         source_reception_id: sourceReceptionId,
+        cost_tnd_per_kg: pfCostPerKg,
+        cost_basis: pfCostPerKg != null ? (readString(orderRecord.cost_basis) || "standard") : null,
         location_id: palette.storage_location_id ?? null,
         batch_id: null,
         created_by: sealedBy || null,

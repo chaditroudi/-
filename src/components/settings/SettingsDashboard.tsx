@@ -35,6 +35,8 @@ import {
   BookOpen,
 } from 'lucide-react';
 
+const SETTINGS_TAB_CLASS = 'shrink-0 gap-1.5 min-h-11 px-3';
+
 export function SettingsDashboard({ onNavigate }: { onNavigate?: AppNavigateFn } = {}) {
   const source = useSiteSettings();
   const settings = source.data;
@@ -44,58 +46,58 @@ export function SettingsDashboard({ onNavigate }: { onNavigate?: AppNavigateFn }
 
   return (
     <DataState source={{ ...source, updatedAt: source.dataUpdatedAt }} data={settings} what="les paramètres">
-    {settings && <fieldset disabled={Boolean(source.error) || source.isFetching || !online} className="space-y-4 min-w-0">
+    {settings && <div className="space-y-4 min-w-0">
       <Tabs value={view} onValueChange={(value) => setParams(previous => { const next = new URLSearchParams(previous); next.set('view', value); return next; }, { replace: true })}>
         <TabsList className="flex w-full flex-wrap justify-start gap-1">
-          <TabsTrigger value="fiches" className="shrink-0 gap-1.5">
+          <TabsTrigger value="fiches" className={SETTINGS_TAB_CLASS}>
             <BookOpen className="h-3.5 w-3.5" />
             Fiches
           </TabsTrigger>
-          <TabsTrigger value="branding" className="shrink-0 gap-1.5">
+          <TabsTrigger value="branding" className={SETTINGS_TAB_CLASS}>
             <Palette className="h-3.5 w-3.5" />
             Marque & Couleurs
           </TabsTrigger>
-          <TabsTrigger value="features" className="shrink-0 gap-1.5">
+          <TabsTrigger value="features" className={SETTINGS_TAB_CLASS}>
             <ToggleLeft className="h-3.5 w-3.5" />
             Modules
           </TabsTrigger>
-          <TabsTrigger value="plant" className="shrink-0 gap-1.5">
+          <TabsTrigger value="plant" className={SETTINGS_TAB_CLASS}>
             <Factory className="h-3.5 w-3.5" />
             Infos Usine
           </TabsTrigger>
-          <TabsTrigger value="operations" className="shrink-0 gap-1.5">
+          <TabsTrigger value="operations" className={SETTINGS_TAB_CLASS}>
             <Settings2 className="h-3.5 w-3.5" />
             Exploitation
           </TabsTrigger>
-          <TabsTrigger value="quality" className="shrink-0 gap-1.5">
+          <TabsTrigger value="quality" className={SETTINGS_TAB_CLASS}>
             <ShieldCheck className="h-3.5 w-3.5" />
             Qualité
           </TabsTrigger>
-          <TabsTrigger value="costing" className="shrink-0 gap-1.5">
+          <TabsTrigger value="costing" className={SETTINGS_TAB_CLASS}>
             <Coins className="h-3.5 w-3.5" />
             Coûts
           </TabsTrigger>
-          <TabsTrigger value="documents" className="shrink-0 gap-1.5">
+          <TabsTrigger value="documents" className={SETTINGS_TAB_CLASS}>
             <FileText className="h-3.5 w-3.5" />
             Documents
           </TabsTrigger>
-          <TabsTrigger value="notifications" className="shrink-0 gap-1.5">
+          <TabsTrigger value="notifications" className={SETTINGS_TAB_CLASS}>
             <BellRing className="h-3.5 w-3.5" />
             Alertes
           </TabsTrigger>
-          <TabsTrigger value="p2p" className="shrink-0 gap-1.5">
+          <TabsTrigger value="p2p" className={SETTINGS_TAB_CLASS}>
             <Receipt className="h-3.5 w-3.5" />
             Achats & P2P
           </TabsTrigger>
-          <TabsTrigger value="integrations" className="shrink-0 gap-1.5">
+          <TabsTrigger value="integrations" className={SETTINGS_TAB_CLASS}>
             <PlugZap className="h-3.5 w-3.5" />
             Intégrations
           </TabsTrigger>
-          <TabsTrigger value="users" className="shrink-0 gap-1.5">
+          <TabsTrigger value="users" className={SETTINGS_TAB_CLASS}>
             <Users className="h-3.5 w-3.5" />
             Utilisateurs
           </TabsTrigger>
-          <TabsTrigger value="product" className="shrink-0 gap-1.5">
+          <TabsTrigger value="product" className={SETTINGS_TAB_CLASS}>
             <Info className="h-3.5 w-3.5" />
             Produit
           </TabsTrigger>
@@ -145,7 +147,7 @@ export function SettingsDashboard({ onNavigate }: { onNavigate?: AppNavigateFn }
           <UserManagementPanel />
         </TabsContent>
       </Tabs>
-    </fieldset>}
+    </div>}
     </DataState>
   );
 }

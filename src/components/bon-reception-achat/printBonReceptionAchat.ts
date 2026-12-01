@@ -1,4 +1,5 @@
 import type { BonReceptionAchat, BranchLine, BranchSeche } from "@/types/bonReceptionAchat";
+import { requestPrintWindow } from "@/lib/printWindow";
 
 const e = (v: string | number | null | undefined) =>
   String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -51,8 +52,8 @@ const branchSecheRows = (bs: BranchSeche) => {
 };
 
 export function printBonReceptionAchat(bon: BonReceptionAchat) {
-  const win = window.open("", "_blank", "noopener,noreferrer");
-  if (!win) { alert("Autorisez les popups pour imprimer."); return; }
+  const win = requestPrintWindow("noopener,noreferrer", "Autorisez les popups pour imprimer.");
+  if (!win) return;
 
   const b2Delta = bon.branche_deuxieme.poid_brut != null && bon.branche_deuxieme.poid_net != null
     ? "-" + (bon.branche_deuxieme.poid_brut - bon.branche_deuxieme.poid_net)

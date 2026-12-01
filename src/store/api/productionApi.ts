@@ -126,7 +126,14 @@ export const productionApi = createApi({
     }),
 
     createLotAllocation: b.mutation<LotAllocation, Record<string, unknown>>({
-      query: (body) => ({ url: '/production/allocations', method: 'POST', data: body }),
+      query: (body) => ({
+        url: `/production/orders/${encodeURIComponent(String(body.production_order_id || ''))}/allocate-lot`,
+        method: 'POST',
+        data: {
+          lot_id: body.reception_lot_id ?? body.lot_id,
+          allocated_kg: body.allocated_quantity ?? body.allocated_kg,
+        },
+      }),
       transformResponse: (r: Envelope<LotAllocation>) => r.data,
       invalidatesTags: (result) => [
         { type: 'LotAllocation', id: (result as any)?.production_order_id },

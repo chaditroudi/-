@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Plus, Trash2, AlertTriangle } from 'lucide-react';
+import { toast } from 'sonner';
 import { PurchaseOrder, PurchaseRequisition } from '@/types/purchasing';
 import { Material, Supplier } from '@/types/mes';
 import { isReceivableSupplier } from '@/lib/royalPalmPhase1';
@@ -211,7 +212,7 @@ export const PurchaseOrderDialog = ({
 
   const onSubmit = (data: PurchaseOrderFormValues) => {
     if (lines.length === 0) {
-      alert('Ajoutez au moins une ligne');
+      toast.error('Ajoutez au moins une ligne à la commande.');
       return;
     }
     onSave({

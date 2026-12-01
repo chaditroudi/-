@@ -40,7 +40,9 @@ export class AuditService {
     from?: string;
     to?: string;
   }) {
-    const { limit = 100, offset = 0, userId, module: mod, eventType, table, from, to } = opts;
+    const limit = Math.min(Math.max(Math.trunc(Number(opts.limit) || 100), 1), 200);
+    const offset = Math.max(Math.trunc(Number(opts.offset) || 0), 0);
+    const { userId, module: mod, eventType, table, from, to } = opts;
 
     const filter: Record<string, any> = {};
     if (userId) filter.user_id = userId;
@@ -53,22 +55,27 @@ export class AuditService {
       if (to) filter.created_at.$lte = to;
     }
 
+    const includeReceptionTrail = !userId && !eventType && !table && (!mod || mod === "Réception");
+    if (!includeReceptionTrail) {
+      const docs = await col()
+        .find(filter)
+        .sort({ created_at: -1 })
+        .skip(offset)
+        .limit(limit)
+        .lean()
+        .exec();
+      const total = await col().countDocuments(filter).exec();
+      return { logs: docs, total };
+    }
+
+    const windowSize = offset + limit;
     const docs = await col()
       .find(filter)
       .sort({ created_at: -1 })
-      .skip(offset)
-      .limit(limit)
+      .limit(windowSize)
       .lean()
       .exec();
-
     const total = await col().countDocuments(filter).exec();
-
-    // Fusionner la piste réception historique quand aucun filtre spécifique
-    // system_audit_logs n'est demandé (ou quand le module Réception est visé).
-    const includeReceptionTrail = !userId && !eventType && !table && (!mod || mod === "Réception");
-    if (!includeReceptionTrail) {
-      return { logs: docs, total };
-    }
 
     const receptionFilter: Record<string, any> = {};
     if (from || to) {
@@ -80,14 +87,14 @@ export class AuditService {
     const receptionDocs = await receptionCol()
       .find(receptionFilter)
       .sort({ created_at: -1 })
-      .limit(limit)
+      .limit(windowSize)
       .lean()
       .exec();
     const receptionTotal = await receptionCol().countDocuments(receptionFilter).exec();
 
     const merged = [...(docs as any[]), ...(receptionDocs as any[]).map(mapReceptionLog)]
       .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
-      .slice(0, limit);
+      .slice(offset, offset + limit);
 
     return { logs: merged, total: total + receptionTotal };
   }

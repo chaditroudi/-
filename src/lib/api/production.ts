@@ -85,7 +85,14 @@ export const productionApi = {
   },
 
   createAllocation: async (payload: Record<string, unknown>): Promise<unknown> => {
-    const r = await apiRequest<ApiEnvelope<unknown>>('/production/allocations', { method: 'POST', body: JSON.stringify(payload) });
+    const orderId = String(payload.production_order_id || '');
+    const r = await apiRequest<ApiEnvelope<unknown>>(`/production/orders/${encodeURIComponent(orderId)}/allocate-lot`, {
+      method: 'POST',
+      body: JSON.stringify({
+        lot_id: payload.reception_lot_id ?? payload.lot_id,
+        allocated_kg: payload.allocated_quantity ?? payload.allocated_kg,
+      }),
+    });
     return r.data;
   },
 

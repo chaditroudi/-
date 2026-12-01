@@ -3,9 +3,10 @@
  */
 import { Injectable } from "@nestjs/common";
 
-import { AppError, badRequest, notFound } from "../../core/app-error.js";
+import { AppError, badRequest, conflict, notFound } from "../../core/app-error.js";
 import { prepareInsertDocument } from "../../db/defaults.js";
 import { getCollectionModel, sanitizeDocument } from "../../db/dynamic-model.js";
+import { runInTransaction } from "../../db/transaction.js";
 import {
   computeGradeSettlement,
   type GradePriceBook,
@@ -194,51 +195,59 @@ export class SettlementService {
   }
 
   async transition(id: string, toStatus: SettlementStatus, actorId?: string | null) {
-    const current = await this.get(id);
-    const status = String(current.status || "DRAFT") as SettlementStatus;
-    const allowed: Record<SettlementStatus, SettlementStatus[]> = {
-      DRAFT: ["APPROVED", "CANCELLED"],
-      APPROVED: ["PAID", "CANCELLED"],
-      PAID: [],
-      CANCELLED: [],
-    };
-    if (!allowed[status]?.includes(toStatus)) {
-      throw badRequest(
-        "INVALID_SETTLEMENT_TRANSITION",
-        `Impossible de passer de ${status} à ${toStatus}.`,
-      );
-    }
-
-    if (toStatus === "APPROVED" && (!actorId || current.created_by === actorId)) {
-      throw new AppError(403, "SEPARATION_OF_DUTIES", "Un règlement doit être approuvé par une autre personne que son auteur.");
-    }
-
-    const now = new Date().toISOString();
-    const patch: Record<string, unknown> = { status: toStatus, updated_at: now };
-    if (toStatus === "APPROVED") {
-      patch.approved_at = now;
-      patch.approved_by = actorId || null;
-    }
-    if (toStatus === "PAID") {
-      patch.paid_at = now;
-      patch.paid_by = actorId || null;
-      // Roll up paid amount onto supplier metrics.
-      const supplierId = readString(current.supplier_id);
-      if (supplierId) {
-        const amount = Number(current.total_amount_tnd || 0);
-        await Suppliers()
-          .updateOne(
-            { id: supplierId },
-            {
-              $inc: { total_paid_amount_tnd: amount },
-              $set: { updated_at: now },
-            },
-          )
-          .exec();
+    return runInTransaction(async () => {
+      const current = await this.get(id);
+      const status = String(current.status || "DRAFT") as SettlementStatus;
+      const allowed: Record<SettlementStatus, SettlementStatus[]> = {
+        DRAFT: ["APPROVED", "CANCELLED"],
+        APPROVED: ["PAID", "CANCELLED"],
+        PAID: [],
+        CANCELLED: [],
+      };
+      if (!allowed[status]?.includes(toStatus)) {
+        throw badRequest(
+          "INVALID_SETTLEMENT_TRANSITION",
+          `Impossible de passer de ${status} à ${toStatus}.`,
+        );
       }
-    }
 
-    await Settlements().updateOne({ id }, { $set: patch }).exec();
-    return this.get(id);
+      if (toStatus === "APPROVED" && (!actorId || current.created_by === actorId)) {
+        throw new AppError(403, "SEPARATION_OF_DUTIES", "Un règlement doit être approuvé par une autre personne que son auteur.");
+      }
+
+      const now = new Date().toISOString();
+      const patch: Record<string, unknown> = { status: toStatus, updated_at: now };
+      if (toStatus === "APPROVED") {
+        patch.approved_at = now;
+        patch.approved_by = actorId || null;
+      }
+      if (toStatus === "PAID") {
+        patch.paid_at = now;
+        patch.paid_by = actorId || null;
+      }
+
+      const claimed = await Settlements().updateOne({ id, status }, { $set: patch }).exec();
+      if (Number(claimed.modifiedCount || 0) !== 1) {
+        throw conflict("SETTLEMENT_CONCURRENT_MODIFICATION", "Le statut du règlement vient d'être modifié par une autre requête.");
+      }
+
+      if (toStatus === "PAID") {
+        const supplierId = readString(current.supplier_id);
+        if (supplierId) {
+          const amount = Number(current.total_amount_tnd || 0);
+          await Suppliers()
+            .updateOne(
+              { id: supplierId },
+              {
+                $inc: { total_paid_amount_tnd: amount },
+                $set: { updated_at: now },
+              },
+            )
+            .exec();
+        }
+      }
+
+      return this.get(id);
+    });
   }
 }
