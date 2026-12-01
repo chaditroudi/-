@@ -5,12 +5,12 @@ import { PRODUCTION_VIEWS, type ProductionView } from '@/components/production/v
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { TopHeader } from "@/components/layout/TopHeader";
 import { WorkflowNavigation } from "@/components/layout/WorkflowNavigation";
-import { AppSidebar } from "@/components/layout/AppSidebar";
 import { CommandMenu } from "@/components/layout/CommandMenu";
-import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 // HomePage is always the default tab — keep eager so it renders without a Suspense flash.
 import { HomePage } from "@/components/home/HomePage";
+import { ModuleHubPage } from "@/components/home/ModuleHub";
+import { activeHubOf, getNavigation, hubIdFromView, HUB_VIEW_PREFIX, type NavDestination, type NavHub } from "@/lib/navigation";
 import { useSuppliers } from "@/hooks/useSuppliers";
 import { useMaterials } from "@/hooks/useMaterials";
 import { useReceptions } from "@/hooks/useReceptions";
@@ -132,6 +132,13 @@ const Index = () => {
   );
 
   const dailyAction = useMemo(() => getDailyAction(roles, accessibleTabs), [roles, accessibleTabs]);
+  const canInspect = useMemo(() => getReceptionPermissions(roles).canRunQc, [roles]);
+  // Workspace hubs for supervisors and direction. Floor workers stay on their dock and station.
+  const navHubs = useMemo<NavHub[] | null>(() => {
+    if (isFloor) return null;
+    const hubs = getNavigation(accessibleTabs, canInspect);
+    return hubs.length > 1 ? hubs : null;
+  }, [accessibleTabs, canInspect, isFloor]);
   const primaryTabs = useMemo(
     () => workspaceProfile.primaryTabs.filter(tab => accessibleTabs.includes(tab)),
     [workspaceProfile.primaryTabs, accessibleTabs],
@@ -289,7 +296,8 @@ const Index = () => {
     searchParams.get('action') === 'new' ? 'new' : undefined,
   );
   const [homeView, setHomeView] = useState<string | undefined>(() =>
-    searchParams.get('tab') === 'home' && searchParams.get('view') === 'fiches' ? 'fiches' : undefined,
+    searchParams.get('tab') === 'home' && (searchParams.get('view') === 'fiches' || searchParams.get('view')?.startsWith('hub-'))
+      ? searchParams.get('view') ?? undefined : undefined,
   );
   const [ficheDeepLink, setFicheDeepLink] = useState<string | undefined>(() =>
     searchParams.get('fiche') || undefined,
@@ -308,7 +316,7 @@ const Index = () => {
     else setReceptionView(undefined);
     if (tab === 'logistics') setLogisticsView(opts.view);
     else setLogisticsView(undefined);
-    if (tab === 'home') setHomeView(opts.view === 'fiches' ? 'fiches' : undefined);
+    if (tab === 'home') setHomeView(opts.view === 'fiches' || opts.view?.startsWith('hub-') ? opts.view : undefined);
     else setHomeView(undefined);
     setFicheDeepLink(opts.focus?.startsWith('FT-') ? opts.focus : undefined);
     setDocumentAction(opts.action === 'new' ? 'new' : undefined);
@@ -348,9 +356,31 @@ const Index = () => {
 
   // ── Page content ──────────────────────────────────────────────────────────
 
+  // Hubs reuse the existing deep links: a destination is a tab plus its view; a hub page is home + view hub-<id>.
+  const openDestination = useCallback((dest: NavDestination) => handleNavigate(dest.tab, dest.options), [handleNavigate]);
+  const openHub = useCallback((hub: NavHub) => {
+    const screens = hub.destinations.filter((dest) => dest.tab !== 'home');
+    if (hub.id === 'today' || screens.length === 0) handleNavigate('home');
+    else if (screens.length === 1) openDestination(screens[0]);
+    else handleNavigate('home', { view: `${HUB_VIEW_PREFIX}${hub.id}` });
+  }, [handleNavigate, openDestination]);
+  const activeHub = useMemo(
+    () => (navHubs ? activeHubOf(navHubs, activeTab, receptionView, canInspect, hubIdFromView(activeTab === 'home' ? homeView : undefined)) : undefined),
+    [navHubs, activeTab, receptionView, canInspect, homeView],
+  );
+  // Live counts on hub tiles; unknown stays unknown (null), never a zero.
+  const hubCounts = useMemo(() => ({
+    alerts: activeAlertsCount, qc: qualityLots, receptions: pendingReceptions, storage: quarantinedLots,
+    production: inProgressOrders, packaging: activePackagingOrders, logistics: pendingShipments,
+  }), [activeAlertsCount, qualityLots, pendingReceptions, quarantinedLots, inProgressOrders, activePackagingOrders, pendingShipments]);
+
   const renderContent = () => {
     switch (activeTab) {
       case 'home':
+        if (hubIdFromView(homeView)) {
+          const hub = navHubs?.find((item) => item.id === hubIdFromView(homeView));
+          if (hub) return <ModuleHubPage hub={hub} counts={hubCounts} onOpen={openDestination} />;
+        }
         if (homeView === 'fiches') {
           return (
             <FichesTechniquesHub
@@ -366,6 +396,9 @@ const Index = () => {
             onNavigate={handleNavigate}
             accessibleTabs={accessibleTabs}
             metrics={homeMetrics}
+            hubs={navHubs}
+            hubCounts={hubCounts}
+            onOpenDestination={openDestination}
           />
         );
       case 'live':
@@ -506,23 +539,20 @@ const Index = () => {
       reasonCode={searchParams.get("error")}
       element={searchParams.get("field")}
     >
-    <SidebarProvider defaultOpen={window.innerWidth >= 1024}>
+    <>
       <CommandMenu accessibleTabs={accessibleTabs} onNavigate={handleNavigate} />
-      {/* Floor workers use the dock only: no ERP sidebar, one station, big targets. */}
-      {!isFloor && (
-        <AppSidebar
-          activeTab={deniedTab ? '' : activeTab}
-          onTabChange={handleNavigate}
-          activeView={receptionView}
-          activeAlertsCount={activeAlertsCount}
-          accessibleTabs={accessibleTabs}
-        />
-      )}
-
-      <SidebarInset className="flex min-h-screen min-w-0 flex-col bg-shell">
+      {/* No sidebar for anyone: hubs across the top for managers, a task dock for floor workers. */}
+      <div className="flex min-h-screen min-w-0 flex-col bg-background">
 
         <TopHeader
-          showSidebarTrigger={!isFloor}
+          hubs={navHubs}
+          activeHub={activeHub}
+          activeTab={deniedTab ? '' : activeTab}
+          activeView={activeTab === 'home' ? homeView : receptionView}
+          canInspect={canInspect}
+          onOpenHub={openHub}
+          onOpenDestination={openDestination}
+          station={isFloor && dailyAction ? APP_TAB_META[dailyAction.tab]?.pageTitle : null}
           onRefresh={handleRefresh}
           pageTitle={
             deniedTab
@@ -548,6 +578,8 @@ const Index = () => {
           workTab={dailyAction?.tab ?? null}
           canInspect={getReceptionPermissions(roles).canRunQc}
           floor={isFloor}
+          hubs={navHubs}
+          onOpenHub={openHub}
           account={{
             name: profile?.full_name || workspaceProfile.workspaceLabel,
             role: roles.map((role) => ROLE_CONFIG[role]?.label).filter(Boolean).join(' · '),
@@ -557,7 +589,7 @@ const Index = () => {
         />
 
         <div className="min-w-0 flex-1 overflow-x-clip">
-          <div className={`mx-auto w-full max-w-[1800px] px-3 py-3 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-4 sm:py-5 lg:px-6 lg:py-6 ${isFloor ? '' : 'md:pb-8'}`}>
+          <div className={`mx-auto w-full max-w-[1600px] px-3 py-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-6 ${isFloor ? '' : 'lg:pb-10'}`}>
             <div key={activeTab} className="animate-page-enter w-full">
               <AppErrorBoundary scoped resetKey={activeTab}>
                 {deniedTab ? (
@@ -572,7 +604,7 @@ const Index = () => {
           </div>
         </div>
 
-        <footer className="flex items-center justify-between gap-2 border-t border-border/40 px-4 py-2 text-xs text-muted-foreground sm:px-5 lg:px-6">
+        <footer className={`mx-auto flex w-full max-w-[1600px] items-center justify-between gap-2 px-4 py-3 text-xs text-muted-foreground sm:px-5 ${isFloor ? 'pb-[calc(6rem+env(safe-area-inset-bottom))]' : 'max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))]'}`}>
           <span>
             © {new Date().getFullYear()} {companyName}
           </span>
@@ -581,8 +613,8 @@ const Index = () => {
           </span>
         </footer>
 
-      </SidebarInset>
-    </SidebarProvider>
+      </div>
+    </>
     </AiGuideProvider>
   );
 };

@@ -46,6 +46,8 @@ const CAPTURES = [
   { key: 'logistics-supervisor', role: 'responsable_logistique', hash: '/?tab=logistics', locales: ['fr'] },
   { key: 'purchasing-supervisor', role: 'responsable_achats', hash: '/?tab=purchasing', locales: ['fr'] },
   { key: 'director-home', role: 'directeur_usine', hash: '/?tab=home', locales: ['fr', 'ar'] },
+  { key: 'director-hub-filiere', role: 'directeur_usine', hash: '/?tab=home&view=hub-filiere', locales: ['fr', 'ar'] },
+  { key: 'supervisor-hub-bureau', role: 'responsable_achats', hash: '/?tab=home&view=hub-bureau', locales: ['fr'] },
   { key: 'director-live', role: 'directeur_usine', hash: '/?tab=live', locales: ['fr'] },
   { key: 'director-analytics', role: 'directeur_usine', hash: '/?tab=analytics', locales: ['fr'] },
   { key: 'admin-settings', role: 'administrateur_systeme', hash: '/?tab=settings', locales: ['fr'] },

@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import type { AppTab } from "@/lib/roleAccess";
 import type { AppNavigateOptions } from "@/lib/appNavigate";
 import { APP_TAB_META } from "@/lib/appTabs";
+import { activeHubOf, hubIdFromView, type NavHub } from "@/lib/navigation";
 
 interface WorkflowNavigationProps {
   activeTab: string;
@@ -31,6 +32,9 @@ interface WorkflowNavigationProps {
   canInspect?: boolean;
   /** Floor workers have no sidebar: the dock shows at every width and holds their account actions. */
   floor?: boolean;
+  /** Supervisors and direction: workspace hubs replace single screens in the dock (below 1024 px). */
+  hubs?: NavHub[] | null;
+  onOpenHub?: (hub: NavHub) => void;
   account?: { name: string; role?: string; onSignOut: () => void };
   metrics: {
     activeAlertsCount: number | null;
@@ -77,6 +81,8 @@ export function WorkflowNavigation({
   workTab,
   canInspect = false,
   floor = false,
+  hubs,
+  onOpenHub,
   account,
   metrics,
 }: WorkflowNavigationProps) {
@@ -105,7 +111,11 @@ export function WorkflowNavigation({
     ...(accessibleTabs.includes("alerts") ? [tabItem("alerts", t("dock.alerts"))] : []),
   ].slice(0, 4);
   const isActive = (item: DockItem) => activeTab === item.tab && (item.key !== "qc" ? !(item.tab === "receptions" && activeView === "qc" && qcItem) : activeView === "qc");
-  const isOverflowActive = !dockItems.some(isActive);
+  // Managers: Home, two production hubs, Alerts, then Plus. Every hub stays one tap away in the sheet.
+  const dockHubs = hubs ? hubs.filter((hub) => hub.id === "filiere" || hub.id === "bureau" || hub.id === "direction").slice(0, 2) : [];
+  const currentHub = hubs ? activeHubOf(hubs, activeTab, activeView, canInspect, activeTab === "home" ? hubIdFromView(activeView) : undefined) : undefined;
+  const shownItems = hubs ? dockItems.filter((item) => item.tab === "home" || item.tab === "alerts") : dockItems;
+  const isOverflowActive = hubs ? !(shownItems.some(isActive) || dockHubs.some((hub) => hub.id === currentHub?.id && hub.id !== "today")) : !dockItems.some(isActive);
 
   const go = (tab: AppTab, options?: AppNavigateOptions) => {
     onTabChange(tab, options);
@@ -119,11 +129,11 @@ export function WorkflowNavigation({
           aria-label={t("dock.label")}
           className={cn(
             "fixed inset-x-0 bottom-0 z-[45] border-t bg-card/95 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-1.5 shadow-lg backdrop-blur",
-            !floor && "md:hidden",
+            !floor && "lg:hidden",
           )}
         >
           <div className="mx-auto flex max-w-2xl items-stretch justify-between gap-1 px-2 sm:px-4">
-            {dockItems.map((item) => {
+            {[...shownItems.slice(0, 1), ...shownItems.slice(1)].map((item) => {
               const active = isActive(item);
               const hasBadge = item.tab === "alerts" && (metrics.activeAlertsCount ?? 0) > 0;
               return (
@@ -133,6 +143,7 @@ export function WorkflowNavigation({
                   data-nav-item={item.key === "qc" ? "Contrôle qualité" : APP_TAB_META[item.tab].pageTitle}
                   aria-current={active ? "page" : undefined}
                   onClick={() => go(item.tab, item.options)}
+                  style={{ order: item.tab === "home" ? 0 : 2 }}
                   className={cn(
                     "relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center transition-colors",
                     active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -151,8 +162,29 @@ export function WorkflowNavigation({
               );
             })}
 
+            {dockHubs.map((hub) => {
+              const active = hub.id === currentHub?.id;
+              return (
+                <button
+                  key={hub.id}
+                  type="button"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => { onOpenHub?.(hub); setMobileMenuOpen(false); }}
+                  style={{ order: 1 }}
+                  className={cn(
+                    "relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center transition-colors",
+                    active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+                  )}
+                >
+                  <hub.icon className="h-5 w-5" aria-hidden />
+                  <span className="max-w-full truncate text-xs font-semibold">{t(hub.labelKey, { defaultValue: hub.label })}</span>
+                </button>
+              );
+            })}
+
             <button
               type="button"
+              style={{ order: 3 }}
               onClick={() => setMobileMenuOpen(true)}
               aria-expanded={mobileMenuOpen}
               className={cn(

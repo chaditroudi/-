@@ -120,5 +120,12 @@
   "productionToday": {
     "open": "حلّ",
     "start": "ابدأ"
+  },
+  "hubs": {
+    "today": "اليوم",
+    "open": "حلّ"
+  },
+  "account": {
+    "signOut": "اخرج"
   }
 }

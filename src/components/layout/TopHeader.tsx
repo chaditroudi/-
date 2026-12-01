@@ -1,8 +1,16 @@
-import { History, RefreshCw, Search } from "lucide-react";
-import { RealtimeIndicator } from "@/components/layout/RealtimeIndicator";
-import { useState } from "react";
+import { Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { RealtimeIndicator } from "@/components/layout/RealtimeIndicator";
 import { APP_TAB_META } from "@/lib/appTabs";
+import { Button } from "@/components/ui/button";
+import { NotificationCenter } from "@/components/notifications";
+import { cn } from "@/lib/utils";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { AiGuide } from "@/components/ai-guide/AiGuide";
+import { BrandLogo } from "@/components/branding/BrandLogo";
+import { useBranding } from "@/hooks/useBranding";
+import { AccountMenu } from "./AccountMenu";
+import { isDestinationActive, type HubId, type NavDestination, type NavHub } from "@/lib/navigation";
 
 // Page titles arrive in French from the shell; each one has a key so it reads in the chosen language.
 const PAGE_TITLE_KEYS: Record<string, string> = {
@@ -11,96 +19,124 @@ const PAGE_TITLE_KEYS: Record<string, string> = {
   "Contrôle qualité": "qc",
   "Fiches techniques": "fiches",
 };
-import { Button } from "@/components/ui/button";
-import { NotificationCenter } from "@/components/notifications";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { AuditLogPanel } from "@/components/audit";
-import { useAuthContext } from "@/contexts/AuthContext";
-import { cn } from "@/lib/utils";
-import { LanguageSwitcher } from "@/components/LanguageSwitcher";
-import { AiGuide } from "@/components/ai-guide/AiGuide";
-import { SidebarTrigger } from "@/components/ui/sidebar";
 
 interface TopHeaderProps {
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<void>;
   pageTitle: string;
-  /** Floor workers navigate with the dock; they have no sidebar to toggle. */
-  showSidebarTrigger?: boolean;
+  /** Workspace hubs for supervisors and direction; floor workers get none (their dock is enough). */
+  hubs?: NavHub[] | null;
+  activeHub?: NavHub;
+  activeTab: string;
+  activeView?: string;
+  canInspect: boolean;
+  onOpenHub: (hub: NavHub) => void;
+  onOpenDestination: (dest: NavDestination) => void;
+  /** Where a floor worker is working, shown beside the factory name. */
+  station?: string | null;
 }
 
-export const TopHeader = ({ onRefresh, pageTitle, showSidebarTrigger = true }: TopHeaderProps) => {
-  const [auditOpen, setAuditOpen] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const { isAdmin } = useAuthContext();
+/** The application bar. There is no sidebar: hubs sit across the top, screens of the current hub just below. */
+export const TopHeader = ({
+  onRefresh, pageTitle, hubs, activeHub, activeTab, activeView, canInspect, onOpenHub, onOpenDestination, station,
+}: TopHeaderProps) => {
   const { t } = useTranslation();
-
+  const { companyName, plantName } = useBranding();
+  const title = PAGE_TITLE_KEYS[pageTitle] ? t(`pageTitle.${PAGE_TITLE_KEYS[pageTitle]}`, { defaultValue: pageTitle }) : pageTitle;
   const openSearch = () => window.dispatchEvent(new Event("open-command-menu"));
+  const managed = Boolean(hubs && hubs.length > 1);
+  const modules = activeHub && activeHub.destinations.length > 1 ? activeHub.destinations : [];
 
   return (
-    <header className="sticky top-0 z-40 flex min-h-12 flex-wrap items-center gap-x-2 gap-y-1 border-b bg-card px-2 py-1 pointer-coarse:min-h-14 sm:h-12 sm:flex-nowrap sm:px-3 sm:py-0">
-      {showSidebarTrigger && <SidebarTrigger className="h-9 w-9 shrink-0 rounded-md text-muted-foreground pointer-coarse:h-11 pointer-coarse:w-11 hover:bg-muted hover:text-foreground" />}
+    <header className="sticky top-0 z-40 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
+      <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-2 px-3 sm:gap-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary p-1.5 shadow-sm">
+            <BrandLogo className="h-full w-full" imgClassName="h-full w-full rounded-lg object-contain" alt={companyName} />
+          </span>
+          <div className="hidden min-w-0 sm:block">
+            <p className="truncate font-display text-base font-semibold leading-tight">{companyName}</p>
+            <p className="truncate text-xs text-muted-foreground">{[plantName, station].filter(Boolean).join(" · ") || title}</p>
+          </div>
+        </div>
 
-      <h1 className="min-w-0 flex-1 truncate font-display text-lg font-semibold">
-        {PAGE_TITLE_KEYS[pageTitle] ? t(`pageTitle.${PAGE_TITLE_KEYS[pageTitle]}`, { defaultValue: pageTitle }) : pageTitle}
-      </h1>
-
-      <button
-        type="button"
-        onClick={openSearch}
-        aria-label={t("header.searchLong")}
-        className="hidden h-9 w-64 items-center gap-2 rounded-md border border-input bg-background px-2.5 text-sm text-muted-foreground hover:text-foreground lg:flex"
-      >
-        <Search className="h-4 w-4 shrink-0" />
-        <span className="flex-1 truncate text-start">{t("header.search")}</span>
-        <kbd className="text-xs">Ctrl K</kbd>
-      </button>
-      <Button variant="ghost" size="icon" onClick={openSearch} aria-label={t("header.search")} className="h-11 w-11 sm:h-10 sm:w-10 lg:hidden">
-        <Search className="h-5 w-5" />
-      </Button>
-
-      <div className="flex w-full shrink-0 items-center justify-end gap-1 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11 sm:w-auto sm:gap-0">
-        {isAdmin && (
-          <Dialog open={auditOpen} onOpenChange={setAuditOpen}>
-            <DialogTrigger asChild>
-              <Button variant="ghost" size="icon" title={t("header.auditLog")} aria-label={t("header.auditLog")} className="h-9 w-9 text-muted-foreground">
-                <History className="h-4 w-4" />
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-h-[85vh] max-w-4xl overflow-hidden">
-              <DialogHeader>
-                <DialogTitle>{t("header.auditLog")}</DialogTitle>
-              </DialogHeader>
-              <div className="max-h-[calc(85vh-120px)] overflow-auto">
-                <AuditLogPanel />
-              </div>
-            </DialogContent>
-          </Dialog>
+        {managed && (
+          <nav aria-label={t("hubs.navLabel")} className="ms-2 hidden min-w-0 items-center gap-1 lg:flex">
+            {hubs!.map((hub) => {
+              const active = hub.id === activeHub?.id;
+              return (
+                <button
+                  key={hub.id}
+                  type="button"
+                  data-nav-item={hub.id === "today" ? "Accueil" : hub.id === "system" ? "Paramètres" : undefined}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => onOpenHub(hub)}
+                  className={cn(
+                    "flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm font-semibold transition-colors",
+                    active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+                  )}
+                >
+                  <hub.icon className="h-4 w-4" aria-hidden />
+                  {t(hub.labelKey, { defaultValue: hub.label })}
+                </button>
+              );
+            })}
+          </nav>
         )}
-        <RealtimeIndicator />
-        <LanguageSwitcher />
-        <AiGuide />
-        <NotificationCenter />
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={async () => {
-            setIsRefreshing(true);
-            await onRefresh();
-            setTimeout(() => setIsRefreshing(false), 600);
-          }}
-          title={t("header.refresh")}
-          aria-label={t("header.refresh")}
-          className="h-9 w-9 text-muted-foreground"
+
+        <h1 className={cn("min-w-0 flex-1 truncate font-display text-lg font-semibold sm:hidden", managed && "lg:hidden")}>{title}</h1>
+        <span className="hidden flex-1 sm:block" />
+
+        <button
+          type="button"
+          onClick={openSearch}
+          aria-label={t("header.searchLong")}
+          className="hidden h-11 w-56 items-center gap-2 rounded-full border border-border bg-secondary px-4 text-sm text-muted-foreground hover:text-foreground xl:flex"
         >
-          <RefreshCw className={cn("h-4 w-4", isRefreshing && "animate-spin")} />
+          <Search className="h-4 w-4 shrink-0" />
+          <span className="flex-1 truncate text-start">{t("header.search")}</span>
+          <kbd className="text-xs">Ctrl K</kbd>
+        </button>
+        <Button variant="ghost" size="icon" onClick={openSearch} aria-label={t("header.search")} className="h-11 w-11 rounded-full xl:hidden">
+          <Search className="h-5 w-5" />
         </Button>
+
+        <div className="flex shrink-0 items-center gap-0.5 [&_button]:min-h-11 [&_button]:min-w-11">
+          <span className="hidden md:inline-flex"><RealtimeIndicator /></span>
+          <LanguageSwitcher />
+          <span className="hidden sm:inline-flex"><AiGuide /></span>
+          <NotificationCenter />
+          <AccountMenu onRefresh={onRefresh} />
+        </div>
       </div>
+
+      {managed && modules.length > 0 && (
+        <div className="border-t bg-card">
+          <nav aria-label={t("hubs.modulesLabel", { hub: t(activeHub!.labelKey, { defaultValue: activeHub!.label }) })}
+            className="mx-auto flex max-w-[1600px] items-center gap-1.5 overflow-x-auto px-3 py-2 scrollbar-hide sm:px-5">
+            {modules.map((dest) => {
+              const active = isDestinationActive(dest, activeTab, activeView, canInspect) && !(dest.tab === "home" && activeView?.startsWith("hub-"));
+              return (
+                <button
+                  key={dest.key}
+                  type="button"
+                  data-nav-item={dest.label}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => onOpenDestination(dest)}
+                  className={cn(
+                    "flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors pointer-coarse:h-11",
+                    active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground hover:border-primary/40 hover:bg-accent",
+                  )}
+                >
+                  <dest.icon className="h-4 w-4" aria-hidden />
+                  {t(dest.labelKey, { defaultValue: dest.label })}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      )}
     </header>
   );
 };
+
+export type { HubId };

@@ -2261,5 +2261,56 @@
       "bioConflict": "⚠ Lot(s) BIO détecté(s) — changer de protocole",
       "submit": "Créer cycle de fumigation"
     }
+  },
+  "hubs": {
+    "today": "Aujourd'hui",
+    "filiere": "Filière",
+    "bureau": "Bureau",
+    "direction": "Direction",
+    "system": "Paramètres",
+    "navLabel": "Espaces de travail",
+    "modulesLabel": "Écrans de {{hub}}",
+    "open": "Ouvrir",
+    "allSpaces": "Mes espaces de travail",
+    "hubTitle": "Espace {{hub}}",
+    "hubSubtitle": "Choisissez l'écran où travailler.",
+    "intro": {
+      "today": "Le travail du jour, le suivi des lots et les alertes.",
+      "filiere": "Le parcours des dattes, de la réception à l'expédition.",
+      "bureau": "Achats, fournisseurs, clients, qualité et services.",
+      "direction": "Indicateurs et cockpit de l'usine.",
+      "system": "Configuration de l'usine et des utilisateurs."
+    },
+    "describe": {
+      "home": "Vos tâches et le suivi des lots.",
+      "scan": "Retrouver un lot par code ou QR.",
+      "alerts": "Ce qui demande une action.",
+      "live": "L'usine en temps réel.",
+      "receptions": "Livraisons, pesée et brouillons.",
+      "qc": "Lots à inspecter et décisions.",
+      "storage": "Lots, zones et mouvements.",
+      "production": "Ordres, étapes et cycles.",
+      "packaging": "Ordres, étiquettes et palettes.",
+      "logistics": "Expéditions, transport et documents.",
+      "quality": "CAPA et audit.",
+      "suppliers": "Fiches, scores et documents.",
+      "purchasing": "Demandes, commandes, réceptions, factures.",
+      "materials": "Référentiel des articles.",
+      "customers": "Fiches clients.",
+      "export": "Commandes, contrats, COA.",
+      "maintenance": "Demandes et interventions.",
+      "hr": "Pointages et tâches.",
+      "analytics": "Indicateurs de l'usine.",
+      "sage-operations": "Marges et traçabilité.",
+      "settings": "Usine, utilisateurs, documents."
+    }
+  },
+  "account": {
+    "menu": "Mon compte",
+    "changePassword": "Changer mon mot de passe",
+    "signOut": "Se déconnecter",
+    "refresh": "Actualiser les données",
+    "auditLog": "Journal d'audit",
+    "otherDevices": "Vos autres appareils seront déconnectés."
   }
 }

@@ -27,9 +27,15 @@ import { canWrite } from "@/lib/apiAccess";
 import { useSiteSettings } from "@/hooks/useSettings";
 import { ROLE_CONFIG, type ActorRole } from '@/types/roles';
 import { ManagerKpi, StationChips, TaskCard, type Station } from "@/components/shared/task";
+import { ModuleHubSection } from "./ModuleHub";
+import type { NavDestination, NavHub } from "@/lib/navigation";
 
 interface HomePageProps {
   roles?: ActorRole[];
+  /** Workspace hubs (supervisors and direction): shown as the command centre's module tiles. */
+  hubs?: NavHub[] | null;
+  hubCounts?: Partial<Record<string, number | null>>;
+  onOpenDestination?: (dest: NavDestination) => void;
   /** Full name of the signed-in person, for the greeting. */
   userName?: string | null;
   onNavigate: AppNavigateFn;
@@ -66,7 +72,7 @@ const STATION_ICONS: Partial<Record<AppTab, LucideIcon>> = {
 
 /** Home is the worker's day: who I am, my stations, the next real task, the rest of the queue.
  * Every count is real; an unknown count offers no task and never reads as zero. */
-export const HomePage = ({ onNavigate, accessibleTabs, canInspect, metrics, roles = [], userName }: HomePageProps) => {
+export const HomePage = ({ onNavigate, accessibleTabs, canInspect, metrics, roles = [], userName, hubs, hubCounts, onOpenDestination }: HomePageProps) => {
   const { t } = useTranslation();
   const { data: settings } = useSiteSettings();
   const density = roles.length ? getShellDensity(roles) : "floor";
@@ -243,6 +249,15 @@ export const HomePage = ({ onNavigate, accessibleTabs, canInspect, metrics, role
               />
             ))}
           </div>
+        </section>
+      )}
+
+      {!floor && hubs && onOpenDestination && (
+        <section aria-label={t("hubs.allSpaces")} className="space-y-6 rounded-3xl border bg-secondary/50 p-4 sm:p-6">
+          <h3 className="font-display text-xl font-semibold">{t("hubs.allSpaces")}</h3>
+          {hubs.filter((hub) => hub.id !== "today").map((hub) => (
+            <ModuleHubSection key={hub.id} hub={hub} counts={hubCounts} onOpen={onOpenDestination} />
+          ))}
         </section>
       )}
 

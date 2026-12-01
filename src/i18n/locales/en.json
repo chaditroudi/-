@@ -2261,5 +2261,56 @@
       "bioConflict": "⚠ Organic lot(s) found — change the protocol",
       "submit": "Create fumigation cycle"
     }
+  },
+  "hubs": {
+    "today": "Today",
+    "filiere": "Production chain",
+    "bureau": "Office",
+    "direction": "Management",
+    "system": "Settings",
+    "navLabel": "Workspaces",
+    "modulesLabel": "{{hub}} screens",
+    "open": "Open",
+    "allSpaces": "My workspaces",
+    "hubTitle": "{{hub}} workspace",
+    "hubSubtitle": "Choose where to work.",
+    "intro": {
+      "today": "Today's work, lot tracking and alerts.",
+      "filiere": "The path of the dates, from reception to shipping.",
+      "bureau": "Purchasing, suppliers, customers, quality and services.",
+      "direction": "Factory indicators and cockpit.",
+      "system": "Factory and user configuration."
+    },
+    "describe": {
+      "home": "Your tasks and lot tracking.",
+      "scan": "Find a lot by code or QR.",
+      "alerts": "What needs action.",
+      "live": "The factory in real time.",
+      "receptions": "Deliveries, weighing and drafts.",
+      "qc": "Lots to inspect and decisions.",
+      "storage": "Lots, zones and movements.",
+      "production": "Orders, steps and cycles.",
+      "packaging": "Orders, labels and pallets.",
+      "logistics": "Shipments, transport and documents.",
+      "quality": "CAPA and audit.",
+      "suppliers": "Records, scores and documents.",
+      "purchasing": "Requests, orders, receipts, invoices.",
+      "materials": "Item master data.",
+      "customers": "Customer records.",
+      "export": "Orders, contracts, COA.",
+      "maintenance": "Requests and interventions.",
+      "hr": "Attendance and tasks.",
+      "analytics": "Factory indicators.",
+      "sage-operations": "Margins and traceability.",
+      "settings": "Factory, users, documents."
+    }
+  },
+  "account": {
+    "menu": "My account",
+    "changePassword": "Change my password",
+    "signOut": "Sign out",
+    "refresh": "Refresh data",
+    "auditLog": "Audit log",
+    "otherDevices": "Your other devices will be signed out."
   }
 }
