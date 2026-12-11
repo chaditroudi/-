@@ -18,8 +18,8 @@ import { useProductionOrders } from "@/hooks/useProduction";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { ROLE_CONFIG } from "@/types/roles";
 import { canPerformAction, getAccessibleTabs, getRoleWorkspaceProfile, getShellDensity, landsOnSupplierPortal, type AppTab } from "@/lib/roleAccess";
-import { getDailyAction } from "@/lib/roleLanding";
-import { canRead } from "@/lib/apiAccess";
+import { getDailyAction, getFloorLandingTarget } from "@/lib/roleLanding";
+import { canRead, canWrite } from "@/lib/apiAccess";
 import { getReceptionPermissions } from "@/lib/receptionWorkflow";
 import { RestrictedScreen } from "@/components/auth/RestrictedScreen";
 import { AppErrorBoundary } from "@/components/shared/AppErrorBoundary";
@@ -177,7 +177,7 @@ const Index = () => {
     canReadBatchMetrics:      accessibleTabs.includes('receptions') || accessibleTabs.includes('quality'),
     canReadAlertsMetrics:     accessibleTabs.includes('alerts'),
     canManagePurchasingData:  isAdmin || canPerformAction(roles, 'purchasing_management'),
-    canManageStorageZones:    isAdmin || canPerformAction(roles, 'warehouse_operations'),
+    canManageStorageZones:    canWrite(roles, 'storageZoneManage'),
   }), [accessibleTabs, isAdmin, roles]);
 
   const roleLabel = useMemo(
@@ -210,7 +210,7 @@ const Index = () => {
     enableReceptionAlerts: !isExternalPortal && canRead(roles, 'receptionAlerts'),
     enableReceptionLots:   !isExternalPortal && canRead(roles, 'receptionLots'),
     enableProduction:      !isExternalPortal && canReadProduction,
-    enableBatchAlerts:     !isExternalPortal && (canReadBatchMetrics || canReadAlertsMetrics),
+    enableBatchAlerts:     !isExternalPortal && (canReadBatchMetrics || canRead(roles, 'stockLots') || isAdmin),
     enablePhase2:          !isExternalPortal && stagesReadable,
     enableStock:           !isExternalPortal && !!features.stock_enabled && canRead(roles, 'stockLots'),
     enablePackaging:       !isExternalPortal && !!features.packaging_enabled && canRead(roles, 'packagingOrders'),
@@ -241,14 +241,19 @@ const Index = () => {
 
   // ── Tab resolution ────────────────────────────────────────────────────────
 
+  const floorLanding = useMemo(
+    () => getFloorLandingTarget(roles, accessibleTabs, { stagesReadable }),
+    [accessibleTabs, roles, stagesReadable],
+  );
+
   const preferredDefaultTab = useMemo<AppTab>(() => {
-    // Employees land on Parcours lot when available — modules stay reachable, not the landing.
+    if (floorLanding) return floorLanding.tab;
     if (accessibleTabs.includes('home')) return 'home';
     const configured = settings.interface.default_home_tab as AppTab;
     if (accessibleTabs.includes(configured)) return configured;
     if (accessibleTabs.includes(workspaceProfile.defaultTab)) return workspaceProfile.defaultTab;
     return accessibleTabs[0] ?? 'home';
-  }, [accessibleTabs, settings.interface.default_home_tab, workspaceProfile.defaultTab]);
+  }, [accessibleTabs, floorLanding, settings.interface.default_home_tab, workspaceProfile.defaultTab]);
 
   const resolveTab = useCallback((candidate: string | null): AppTab => {
     // Stock was consolidated into one 'storage' work-center; legacy stock-* deep
@@ -280,7 +285,9 @@ const Index = () => {
   const [productionView, setProductionView] = useState<ProductionView>(() => {
     const requested = searchParams.get('tab') === 'production'
       ? searchParams.get('module') ?? searchParams.get('view')
-      : null;
+      : !searchParams.get('tab') && floorLanding?.tab === 'production'
+        ? floorLanding.view
+        : null;
     return PRODUCTION_VIEWS.find(view => view === requested) ?? 'today';
   });
   const [purchasingFocus, setPurchasingFocus] = useState<string | undefined>(() =>
@@ -291,7 +298,11 @@ const Index = () => {
   );
   const [prefillReceptionPOId, setPrefillReceptionPOId] = useState<string | undefined>();
   const [receptionView, setReceptionView] = useState<string | undefined>(() =>
-    searchParams.get('tab') === 'receptions' ? searchParams.get('view') || undefined : undefined,
+    searchParams.get('tab') === 'receptions'
+      ? searchParams.get('view') || undefined
+      : !searchParams.get('tab') && floorLanding?.tab === 'receptions'
+        ? floorLanding.view
+        : undefined,
   );
   const [logisticsView, setLogisticsView] = useState<string | undefined>(() =>
     searchParams.get('tab') === 'logistics' ? searchParams.get('view') || undefined : undefined,
@@ -320,7 +331,7 @@ const Index = () => {
     const ficheParam = searchParams.get('fiche') || undefined;
 
     if (nextTab === 'production') {
-      const requested = moduleParam ?? viewParam;
+      const requested = moduleParam ?? viewParam ?? (!requestedTab && floorLanding?.tab === 'production' ? floorLanding.view : undefined);
       const valid = PRODUCTION_VIEWS.find(v => v === requested);
       if (valid) setProductionView(prev => (prev !== valid ? valid : prev));
       setPhase2PreselectedLot(lotParam);
@@ -329,7 +340,7 @@ const Index = () => {
     }
     setPurchasingFocus(nextTab === 'purchasing' ? focusParam : undefined);
     setStorageFocus(nextTab === 'storage' ? (focusParam || legacyStockFocus(requestedTab)) : undefined);
-    setReceptionView(nextTab === 'receptions' ? viewParam : undefined);
+    setReceptionView(nextTab === 'receptions' ? (viewParam ?? (!requestedTab && floorLanding?.tab === 'receptions' ? floorLanding.view : undefined)) : undefined);
     setLogisticsView(nextTab === 'logistics' ? viewParam : undefined);
     setHomeView(nextTab === 'home' && (viewParam === 'fiches' || viewParam?.startsWith('hub-')) ? viewParam : undefined);
     setDocumentAction(actionParam);
@@ -337,14 +348,16 @@ const Index = () => {
 
     if (!deniedTab && requestedTab !== nextTab) {
       const legacyFocus = legacyStockFocus(requestedTab);
+      const landingView = !requestedTab && floorLanding?.tab === nextTab ? floorLanding.view : undefined;
       setSearchParams(prev => {
         const p = new URLSearchParams(prev);
         p.set('tab', nextTab);
+        if (landingView && !p.get('view')) p.set('view', landingView);
         if (legacyFocus && !p.get('focus')) p.set('focus', legacyFocus);
         return p;
       }, { replace: true });
     }
-  }, [deniedTab, requestedTab, resolveTab, searchParams, setSearchParams]);
+  }, [deniedTab, floorLanding, requestedTab, resolveTab, searchParams, setSearchParams]);
 
   const currentMeta = useMemo(
     () => APP_TAB_META[activeTab] ?? APP_TAB_META.home,
@@ -473,7 +486,7 @@ const Index = () => {
       case 'live':
         return <FactoryCommandCenter />;
       case 'scan':
-        return <ScanStation />;
+        return <ScanStation onNavigate={handleNavigate} />;
       case 'sage-operations':
         return <SageOperationsHub onNavigate={handleNavigate} accessibleTabs={accessibleTabs} />;
       case 'analytics':
@@ -532,7 +545,7 @@ const Index = () => {
         }
         return (
           <div className="space-y-4">
-            {waitingLots.length > 0 && features.phase2_enabled && (
+            {waitingLots.length > 0 && features.phase2_enabled && accessibleTabs.includes('production') && (
               <div className="flex items-center gap-3 rounded-xl border border-warning/30 bg-sand px-4 py-2.5 text-sm">
                 <span className="relative flex h-2 w-2 shrink-0">
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-warning" />

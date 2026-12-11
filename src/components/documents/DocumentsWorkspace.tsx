@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, BookOpen, FileInput, FileOutput, Plus } from 'lucide-react';
+import { ArrowLeft, BookOpen, FileInput, FileOutput } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { BonReceptionAchatDashboard } from '@/components/bon-reception-achat/BonReceptionAchatDashboard';
@@ -59,7 +59,7 @@ export function DocumentsWorkspace({
 }: DocumentsWorkspaceProps) {
   const meta = DOC_META[kind];
   const Icon = meta.Icon;
-  const [createNonce, setCreateNonce] = useState(() => (autoOpenCreate ? 1 : 0));
+  const [createNonce] = useState(() => (autoOpenCreate ? 1 : 0));
   const [ficheOpen, setFicheOpen] = useState(false);
   const fiche = getFicheById(kind === 'bra' ? 'FT-BRA' : 'FT-BDE') as FicheTechnique;
 
@@ -70,11 +70,11 @@ export function DocumentsWorkspace({
           type="button"
           variant="ghost"
           size="sm"
-          className="gap-1.5"
-          onClick={() => onNavigate('home')}
+          className="min-h-11 gap-1.5"
+          onClick={() => onNavigate(kind === 'bra' ? 'receptions' : 'logistics')}
         >
           <ArrowLeft className="h-4 w-4" />
-          Parcours lot
+          {kind === 'bra' ? 'Retour Réception' : 'Retour Expédition'}
         </Button>
         {(canBra || canBde) && (
           <div className="ms-auto flex rounded-xl border bg-muted/40 p-1">
@@ -122,11 +122,7 @@ export function DocumentsWorkspace({
             <p className="max-w-2xl text-xs text-muted-foreground/90">{meta.howTo}</p>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
-            <Button type="button" size="lg" className="gap-2" onClick={() => setCreateNonce((n) => n + 1)}>
-              <Plus className="h-4 w-4" />
-              {meta.createLabel}
-            </Button>
-            <Button type="button" size="lg" variant="outline" className="gap-2" onClick={() => setFicheOpen(true)}>
+            <Button type="button" size="lg" variant="outline" className="min-h-11 gap-2" onClick={() => setFicheOpen(true)}>
               <BookOpen className="h-4 w-4" />
               Fiche technique
             </Button>

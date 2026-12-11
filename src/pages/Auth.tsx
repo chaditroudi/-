@@ -80,18 +80,22 @@ export default function Auth() {
 
           <div>
             <h1 className="text-2xl text-foreground">
-              {i18n.language.startsWith('ar')
-                ? 'تسجيل الدخول'
-                : i18n.language.startsWith('fr')
-                  ? 'Connexion équipe'
-                  : 'Team login'}
+              {i18n.language === 'ar-TN'
+                ? 'ادخل للخدمة'
+                : i18n.language.startsWith('ar')
+                  ? 'تسجيل الدخول'
+                  : i18n.language.startsWith('fr')
+                    ? 'Connexion équipe'
+                    : 'Team login'}
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {i18n.language.startsWith('ar')
-                ? 'افتح مساحة عملك'
-                : i18n.language.startsWith('fr')
-                  ? 'Accédez à votre espace de travail'
-                  : 'Access your workspace'}
+              {i18n.language === 'ar-TN'
+                ? 'حلّ بلاصتك في المعمل'
+                : i18n.language.startsWith('ar')
+                  ? 'افتح مساحة عملك'
+                  : i18n.language.startsWith('fr')
+                    ? 'Accédez à votre espace de travail'
+                    : 'Access your workspace'}
             </p>
           </div>
         </div>
@@ -184,7 +188,12 @@ export default function Auth() {
             </Button>
             {formError && (
               <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-                {formError} Vous pouvez corriger les champs et réessayer.
+                {formError}{' '}
+                {i18n.language === 'ar-TN'
+                  ? 'تنجّم تصلّح الخانات وتعاود.'
+                  : i18n.language.startsWith('fr')
+                    ? 'Vous pouvez corriger les champs et réessayer.'
+                    : ''}
               </p>
             )}
           </form>
@@ -194,11 +203,13 @@ export default function Auth() {
         <div className="mt-5 flex items-center justify-center gap-2">
           <ShieldCheck className="h-3.5 w-3.5 text-muted-foreground/35" />
           <p className="text-xs text-muted-foreground/45">
-            {i18n.language.startsWith('ar')
-              ? `دخول آمن لفرق ${companyName}`
-              : i18n.language.startsWith('fr')
-                ? `Connexion sécurisée — ${companyName}`
-                : `Secure access · ${companyName}`}
+            {i18n.language === 'ar-TN'
+              ? `دخول مأمّن لخدّامة ${companyName}`
+              : i18n.language.startsWith('ar')
+                ? `دخول آمن لفرق ${companyName}`
+                : i18n.language.startsWith('fr')
+                  ? `Connexion sécurisée — ${companyName}`
+                  : `Secure access · ${companyName}`}
           </p>
         </div>
       </div>

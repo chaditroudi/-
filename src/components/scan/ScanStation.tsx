@@ -1,5 +1,8 @@
 import { DataState } from '@/components/shared/DataState';
-import { canRead } from '@/lib/apiAccess';
+import { canRead, canWrite } from '@/lib/apiAccess';
+import type { AppNavigateOptions } from '@/lib/appNavigate';
+import type { AppTab } from '@/lib/roleAccess';
+import { scanApi } from '@/lib/api/scan';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -777,22 +780,71 @@ const HistoriqueTab = ({ data, liveAt }: { data: LotTraceabilityData; liveAt: st
 
 // ── Main: LotPassport ─────────────────────────────────────────────────────────
 
-const LotPassport = ({ lotCode, onClose }: { lotCode: string; onClose: () => void }) => {
+const LotPassport = ({
+  lotCode,
+  onClose,
+  onNavigate,
+}: {
+  lotCode: string;
+  onClose: () => void;
+  onNavigate?: (tab: AppTab, options?: AppNavigateOptions) => void;
+}) => {
   const [traceOpen, setTraceOpen] = useState(false);
   const [genealogyOpen, setGenealogyOpen] = useState(false);
   const queryClient = useQueryClient();
-  const queryKey = ['lot-lookup', lotCode];
+  const { roles } = useAuthContext();
+  const canLookupReception = canRead(roles, 'receptionLookup');
+  const canReadPhase2Trace = canRead(roles, 'lotTraceability');
+  const canWriteQc = canWrite(roles, 'receptionQc');
+  const canMoveStorage = canWrite(roles, 'storageStockMove') || canWrite(roles, 'storageMove');
 
-  // 1. Look up lot
+  const queryKey = useMemo(
+    () => ['lot-lookup', lotCode, canLookupReception] as const,
+    [lotCode, canLookupReception],
+  );
+
+  // 1. Look up lot via reception lookup when authorized, otherwise via universal trust scan resolver.
   const { data: looked, isLoading: looking, error: lookupErr } = useQuery({
     queryKey,
-    queryFn: () => receptionsApi.lookupLot(lotCode),
+    queryFn: async () => {
+      if (canLookupReception) {
+        return receptionsApi.lookupLot(lotCode);
+      }
+      const resolved = await scanApi.resolve(lotCode, 'MANUAL');
+      const sl = resolved.stockLot;
+      if (!sl && !resolved.receptionLotId) return null;
+      const passportKey = String(resolved.receptionLotId || sl?.lot_number || lotCode);
+      const passport = await trustApi.getPassport(passportKey).catch(() => null);
+      const pLot = (passport as Record<string, any> | null)?.lot;
+      const pReception = (passport as Record<string, any> | null)?.reception;
+      return {
+        id: String(resolved.receptionLotId || sl?.reception_lot_id || sl?.id || lotCode),
+        lot_internal: String(pLot?.lot_internal || sl?.source_lot_internal || sl?.lot_number || lotCode),
+        lot_supplier: String(pLot?.lot_supplier || sl?.source_lot_supplier || ''),
+        stock_status: String(pLot?.stock_status || (sl?.status === 'VALIDATED' ? 'STOCK_LIBERE' : sl?.status === 'QUARANTINE' ? 'EN_QUARANTAINE' : sl?.status === 'BLOCKED' ? 'STOCK_REJETE' : 'NON_STOCKE')),
+        quantity: Number(pLot?.quantity ?? sl?.current_quantity ?? 0),
+        unit: String(pLot?.unit || sl?.unit || 'kg'),
+        variety: (pLot?.variety ?? sl?.variety ?? null) as string | null,
+        harvest_date: (pLot?.harvest_date ?? null) as string | null,
+        origin_country: (pLot?.origin_country ?? null) as string | null,
+        quarantine_reason: (pLot?.quarantine_reason ?? null) as string | null,
+        reception: pReception ?? {
+          reception_number: sl?.lot_number ?? null,
+          supplier_name_snapshot: null,
+          variety: sl?.variety ?? null,
+          qc_grade: null,
+          storage_zone_code: sl?.storage_zone_code ?? null,
+          actual_arrival_date: sl?.created_at ?? null,
+          estimated_harvest_date: null,
+        },
+      } as Awaited<ReturnType<typeof receptionsApi.lookupLot>>;
+    },
     enabled: !!lotCode,
     staleTime: 30_000,
     retry: 1,
   });
 
-  // 2. Live genealogy
+  // 2. Live genealogy (only for roles authorized on phase2 traceability)
   const traceLotNumber = looked?.lot_internal || looked?.lot_supplier || lotCode;
   const {
     data: trace,
@@ -801,7 +853,7 @@ const LotPassport = ({ lotCode, onClose }: { lotCode: string; onClose: () => voi
     refetch,
     recentChanges,
     lastLiveUpdateAt,
-  } = useLiveLotTraceability(looked ? traceLotNumber : null);
+  } = useLiveLotTraceability(looked && canReadPhase2Trace ? traceLotNumber : null);
 
   // 3. SSE: invalidate on any db_change for this lot
   useEffect(() => {
@@ -811,13 +863,13 @@ const LotPassport = ({ lotCode, onClose }: { lotCode: string; onClose: () => voi
       const res: string = msg.payload.resource ?? '';
       if (['reception_lots', 'receptions', 'qc_inspections', 'fumigation_cycles', 'cleaning_cycles',
            'hydration_cycles', 'triage_sessions', 'production_orders', 'stock_lots', 'shipments'].includes(res)) {
-        void refetch();
+        if (canReadPhase2Trace) void refetch();
         void queryClient.invalidateQueries({ queryKey });
       }
     });
-  }, [refetch, queryClient, queryKey]);
+  }, [canReadPhase2Trace, refetch, queryClient, queryKey]);
 
-  const isLoading = looking || (!!looked && traceLoading);
+  const isLoading = looking || (!!looked && canReadPhase2Trace && traceLoading);
 
   const lot = looked;
   const receptionV2 = lot?.reception;
@@ -835,7 +887,7 @@ const LotPassport = ({ lotCode, onClose }: { lotCode: string; onClose: () => voi
     refetchInterval: 15_000,
   });
 
-  if (lookupErr) {
+  if (lookupErr || (!isLoading && !lot)) {
     return (
       <Card className="border-red-200 bg-red-50">
         <CardContent className="p-8 flex flex-col items-center gap-3 text-center">
@@ -844,7 +896,7 @@ const LotPassport = ({ lotCode, onClose }: { lotCode: string; onClose: () => voi
             <p className="font-bold text-red-700 text-lg">Lot introuvable</p>
             <p className="text-sm text-red-600 mt-1">Aucun lot trouvé pour <span className="font-mono font-bold">{lotCode}</span></p>
           </div>
-          <Button variant="outline" size="sm" onClick={onClose}>Fermer</Button>
+          <Button variant="outline" className="min-h-11 px-5" onClick={onClose}>Fermer</Button>
         </CardContent>
       </Card>
     );
@@ -862,6 +914,23 @@ const LotPassport = ({ lotCode, onClose }: { lotCode: string; onClose: () => voi
   }
 
   if (!lot) return null;
+
+  const quickAction: { label: string; onClick: () => void } | null =
+    !onNavigate
+      ? null
+      : canWriteQc && (status === 'EN_QUARANTAINE' || status === 'NON_STOCKE')
+        ? { label: 'Lancer le contrôle QC', onClick: () => onNavigate('receptions', { view: 'qc', lot: lot.lot_internal || lot.id }) }
+        : canMoveStorage && status === 'STOCK_LIBERE' && !storageZoneCode
+          ? { label: 'Affecter une zone de stockage', onClick: () => onNavigate('storage', { view: 'lots' }) }
+          : roles.includes('operateur_fumigation') && status === 'STOCK_LIBERE'
+            ? { label: 'Ouvrir Fumigation', onClick: () => onNavigate('production', { view: 'fumigation', lot: traceLotNumber }) }
+            : roles.includes('operateur_nettoyage') && status === 'STOCK_LIBERE'
+              ? { label: 'Ouvrir Nettoyage', onClick: () => onNavigate('production', { view: 'nettoyage', lot: traceLotNumber }) }
+              : roles.includes('operateur_triage_ia') && status === 'STOCK_LIBERE'
+                ? { label: 'Ouvrir Triage', onClick: () => onNavigate('production', { view: 'triage', lot: traceLotNumber }) }
+                : (roles.includes('operateur_conditionnement') || roles.includes('operateur_emballage')) && status === 'STOCK_LIBERE'
+                  ? { label: 'Ouvrir Conditionnement', onClick: () => onNavigate('packaging') }
+                  : null;
 
   // Counts for tab badges
   const qcCount = trace?.qc_inspections?.length ?? 0;
@@ -925,14 +994,14 @@ const LotPassport = ({ lotCode, onClose }: { lotCode: string; onClose: () => voi
             )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            <Button size="icon" variant="ghost" className="h-9 w-9" onClick={() => void refetch()} title="Actualiser">
-              <RefreshCw className="h-3.5 w-3.5" />
+            <Button size="icon" variant="ghost" className="h-11 w-11" onClick={() => void queryClient.invalidateQueries({ queryKey })} aria-label="Actualiser" title="Actualiser">
+              <RefreshCw className="h-4 w-4" />
             </Button>
-            <Button size="icon" variant="ghost" className="h-9 w-9" onClick={() => window.print()} title="Imprimer">
-              <Printer className="h-3.5 w-3.5" />
+            <Button size="icon" variant="ghost" className="h-11 w-11" onClick={() => window.print()} aria-label="Imprimer" title="Imprimer">
+              <Printer className="h-4 w-4" />
             </Button>
-            <Button size="icon" variant="ghost" className="h-9 w-9" aria-label="Fermer" onClick={onClose}>
-              <X className="h-3.5 w-3.5" />
+            <Button size="icon" variant="ghost" className="h-11 w-11" aria-label="Fermer" onClick={onClose}>
+              <X className="h-4 w-4" />
             </Button>
           </div>
         </div>
@@ -977,32 +1046,50 @@ const LotPassport = ({ lotCode, onClose }: { lotCode: string; onClose: () => voi
 
         {/* Action buttons */}
         <div className="flex flex-wrap gap-2 pt-1">
-          <Button onClick={() => setTraceOpen(true)} className="gap-1.5">
-            <ExternalLink className="h-4 w-4" />
-            Traçabilité complète
-          </Button>
-          <Button variant="outline" onClick={() => setGenealogyOpen(true)} className="gap-1.5 border-violet-300 text-violet-700 hover:bg-violet-50">
-            <TrendingUp className="h-4 w-4" />
-            Arbre généalogique
-          </Button>
+          {quickAction && (
+            <Button size="lg" onClick={quickAction.onClick} className="min-h-12 gap-2 font-semibold">
+              <ArrowRight className="h-4 w-4" />
+              {quickAction.label}
+            </Button>
+          )}
+          {canReadPhase2Trace && (
+            <>
+              <Button variant="outline" onClick={() => setTraceOpen(true)} className="min-h-11 gap-1.5">
+                <ExternalLink className="h-4 w-4" />
+                Traçabilité complète
+              </Button>
+              <Button variant="outline" onClick={() => setGenealogyOpen(true)} className="min-h-11 gap-1.5 border-violet-300 text-violet-700 hover:bg-violet-50">
+                <TrendingUp className="h-4 w-4" />
+                Arbre généalogique
+              </Button>
+            </>
+          )}
           {lot.id && (
             <Button
               variant="outline"
-              className="gap-1.5"
+              className="min-h-11 gap-1.5"
               onClick={() => window.open(`#/passport/${encodeURIComponent(lot.lot_internal || lot.id)}`, '_blank')}
             >
               <ExternalLink className="h-4 w-4" />
               Passeport lot
             </Button>
           )}
-          {lot.stock_status === 'STOCK_LIBERE' && !storageZoneCode && (
-            <Button variant="outline" className="gap-1.5 border-amber-400 text-amber-800 hover:bg-amber-50">
+          {canMoveStorage && lot.stock_status === 'STOCK_LIBERE' && !storageZoneCode && onNavigate && (
+            <Button
+              variant="outline"
+              className="min-h-11 gap-1.5 border-amber-400 text-amber-800 hover:bg-amber-50"
+              onClick={() => onNavigate('storage', { view: 'lots' })}
+            >
               <MapPin className="h-4 w-4" />
               Affecter une zone
             </Button>
           )}
-          {lot.stock_status === 'EN_QUARANTAINE' && (
-            <Button variant="outline" className="gap-1.5 border-red-300 text-red-700 hover:bg-red-50">
+          {canWriteQc && lot.stock_status === 'EN_QUARANTAINE' && onNavigate && (
+            <Button
+              variant="outline"
+              className="min-h-11 gap-1.5 border-red-300 text-red-700 hover:bg-red-50"
+              onClick={() => onNavigate('receptions', { view: 'qc', lot: lot.lot_internal || lot.id })}
+            >
               <AlertTriangle className="h-4 w-4" />
               Voir blocage qualité
             </Button>
@@ -1011,9 +1098,15 @@ const LotPassport = ({ lotCode, onClose }: { lotCode: string; onClose: () => voi
       </div>
 
       {/* ── Detailed tabs ────────────────────────────────────────────────────── */}
-      {trace ? (
+      {!canReadPhase2Trace ? (
+        <Card>
+          <CardContent className="p-4 text-sm text-muted-foreground">
+            Lot identifié et vérifié par le registre de traçabilité usine. Utilisez l’action directe ci-dessus ou ouvrez le passeport public.
+          </CardContent>
+        </Card>
+      ) : trace ? (
         <Tabs defaultValue="qualite" className="w-full">
-          <TabsList className="w-full flex flex-wrap gap-1">
+          <TabsList className="w-full flex flex-wrap gap-1 h-auto p-1">
             {[
               { value: 'qualite',    label: 'Qualité',        count: qcCount,    Icon: FlaskConical },
               { value: 'transfo',    label: 'Transformation', count: transCount,  Icon: Wind        },
@@ -1022,11 +1115,11 @@ const LotPassport = ({ lotCode, onClose }: { lotCode: string; onClose: () => voi
               { value: 'expedition', label: 'Expédition',     count: shipCount,   Icon: Truck       },
               { value: 'historique', label: 'Historique',     count: histCount,   Icon: History     },
             ].map(({ value, label, count, Icon }) => (
-              <TabsTrigger key={value} value={value} className="flex items-center gap-1.5 h-8 flex-1 min-w-[100px]">
+              <TabsTrigger key={value} value={value} className="flex items-center gap-1.5 min-h-11 flex-1 min-w-[100px]">
                 <Icon className="h-3.5 w-3.5" />
                 {label}
                 {count > 0 && (
-                  <span className="ms-1 inline-flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-primary/15 text-xs font-bold">
+                  <span className="ms-1 inline-flex items-center justify-center h-5 min-w-[20px] px-1.5 rounded-full bg-primary/15 text-xs font-bold">
                     {count}
                   </span>
                 )}
@@ -1048,7 +1141,7 @@ const LotPassport = ({ lotCode, onClose }: { lotCode: string; onClose: () => voi
             <span className="text-sm text-red-700">
               La traçabilité complète n'a pas pu être chargée.
             </span>
-            <Button size="sm" variant="outline" onClick={() => refetch()}>
+            <Button size="sm" variant="outline" className="min-h-11" onClick={() => refetch()}>
               Réessayer
             </Button>
           </CardContent>
@@ -1092,13 +1185,20 @@ const statusColor: Record<string, string> = {
 
 interface ScannedEntry { code: string; scannedAt: string }
 
-export const ScanStation = () => {
+const SCAN_PAGE_SIZE = 30;
+
+export const ScanStation = ({
+  onNavigate,
+}: {
+  onNavigate?: (tab: AppTab, options?: AppNavigateOptions) => void;
+} = {}) => {
   const [scanOpen, setScanOpen] = useState(false);
   const [manualInput, setManualInput] = useState('');
   const [activeLotCode, setActiveLotCode] = useState<string | null>(null);
   const [history, setHistory] = useState<ScannedEntry[]>([]);
   const [tableSearch, setTableSearch] = useState('');
   const [tableStatus, setTableStatus] = useState<string>('');
+  const [lotPage, setLotPage] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const { setEntityId } = useAiGuideUi();
 
@@ -1136,13 +1236,29 @@ export const ScanStation = () => {
 
   const handleScanDetected = useCallback((value: string) => {
     let code = value.trim();
+    let handled = false;
     try {
       const parsed = JSON.parse(value) as Record<string, unknown>;
-      code = String(
-        parsed.lot_internal || parsed.lot_supplier || parsed.lot_id ||
-        parsed.lotId || parsed.lot_code || parsed.barcode || code,
-      );
-    } catch { /* plain text */ }
+      const candidate = parsed.lot_internal || parsed.lot_supplier || parsed.lot_id ||
+        parsed.lotId || parsed.lot_code || parsed.barcode;
+      if (candidate) {
+        code = String(candidate).split('|')[0].trim();
+        handled = true;
+      }
+    } catch { /* not JSON */ }
+    if (!handled) {
+      try {
+        const parsedUrl = new URL(code);
+        const param = parsedUrl.searchParams.get('lot') || parsedUrl.searchParams.get('lotId') || parsedUrl.searchParams.get('lot_id');
+        if (param) {
+          code = param.trim();
+          handled = true;
+        }
+      } catch { /* not URL */ }
+    }
+    if (!handled) {
+      code = code.split('|')[0].trim();
+    }
     loadLot(code);
     toast.success(`Lot scanné : ${code}`, { duration: 2000 });
   }, [loadLot]);
@@ -1155,7 +1271,7 @@ export const ScanStation = () => {
           <div className="flex flex-col sm:flex-row gap-3">
             <Button
               size="lg"
-              className="gap-2 text-base h-12 shrink-0 sm:w-48"
+              className="gap-2 text-base min-h-12 shrink-0 sm:w-48"
               onClick={() => setScanOpen(true)}
             >
               <QrCode className="h-5 w-5" />
@@ -1174,7 +1290,7 @@ export const ScanStation = () => {
               <Button
                 size="lg"
                 variant="outline"
-                className="h-12 shrink-0 px-5"
+                className="min-h-12 shrink-0 px-5"
                 aria-label="Rechercher ce lot"
                 onClick={() => manualInput.trim() && loadLot(manualInput)}
                 disabled={!manualInput.trim()}
@@ -1193,7 +1309,7 @@ export const ScanStation = () => {
                   data-lot-id={h.code}
                   onClick={() => loadLot(h.code)}
                   className={cn(
-                    'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono border transition-all',
+                    'inline-flex min-h-11 items-center gap-1.5 px-3.5 rounded-full text-xs font-mono border transition-all',
                     activeLotCode === h.code
                       ? 'bg-primary text-primary-foreground border-primary shadow-sm'
                       : 'bg-white border-gray-200 hover:border-gray-400 text-gray-700 hover:bg-gray-50',
@@ -1205,7 +1321,7 @@ export const ScanStation = () => {
               ))}
               <button
                 onClick={() => setHistory([])}
-                className="text-xs text-muted-foreground hover:text-destructive ms-auto"
+                className="min-h-11 px-2 text-xs text-muted-foreground hover:text-destructive ms-auto"
               >
                 Effacer
               </button>
@@ -1216,11 +1332,20 @@ export const ScanStation = () => {
 
       {/* ── Passport ────────────────────────────────────────────────────────── */}
       {activeLotCode && (
-        <LotPassport key={activeLotCode} lotCode={activeLotCode} onClose={() => setActiveLotCode(null)} />
+        <LotPassport key={activeLotCode} lotCode={activeLotCode} onClose={() => setActiveLotCode(null)} onNavigate={onNavigate} />
       )}
 
-      {/* ── All lots table ──────────────────────────────────────────────────── */}
-      <DataState source={{ ...lotSource, updatedAt: lotSource.fulfilledTimeStamp, error: canBrowseLots ? lotSource.error : { status: 403 } }} data={lotSource.currentData} what="le registre des lots" isEmpty={false}>{<Card>
+      {/* ── All lots table (or focused prompt when operator lacks list read access) ── */}
+      {!canBrowseLots ? (
+        !activeLotCode && (
+          <Card className="border-dashed">
+            <CardContent className="p-6 text-center text-sm text-muted-foreground">
+              Scannez un code QR ou saisissez un numéro de lot ci-dessus pour ouvrir la fiche et accéder directement à votre action poste.
+            </CardContent>
+          </Card>
+        )
+      ) : (
+      <DataState source={{ ...lotSource, updatedAt: lotSource.fulfilledTimeStamp }} data={lotSource.currentData} what="le registre des lots" isEmpty={false}>{<Card>
         <CardHeader className="pb-3">
           <div className="flex flex-col sm:flex-row sm:items-center gap-3">
             <div className="flex items-center gap-2 min-w-0">
@@ -1237,22 +1362,22 @@ export const ScanStation = () => {
 
             <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
               <div className="relative w-full min-w-0 sm:max-w-xs sm:flex-1">
-                <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
                   value={tableSearch}
-                  onChange={(e) => setTableSearch(e.target.value)}
+                  onChange={(e) => { setTableSearch(e.target.value); setLotPage(0); }}
                   placeholder="Code, variété, zone…"
-                  className="ps-8 h-8 text-sm"
+                  className="ps-9 h-11 text-sm"
                 />
               </div>
 
-              <div className="flex gap-1 flex-wrap">
+              <div className="flex gap-1.5 flex-wrap">
                 {['', 'STOCK_LIBERE', 'EN_QUARANTAINE', 'STOCK_REJETE'].map((s) => (
                   <button
                     key={s}
-                    onClick={() => setTableStatus(s)}
+                    onClick={() => { setTableStatus(s); setLotPage(0); }}
                     className={cn(
-                      'px-2.5 py-1 rounded-full text-xs font-medium border transition-all',
+                      'min-h-11 px-3.5 rounded-full text-xs font-medium border transition-all',
                       tableStatus === s
                         ? 'bg-primary text-primary-foreground border-primary'
                         : s === ''
@@ -1294,7 +1419,7 @@ export const ScanStation = () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredLots.map((lot) => {
+                  {filteredLots.slice(lotPage * SCAN_PAGE_SIZE, (lotPage + 1) * SCAN_PAGE_SIZE).map((lot) => {
                     const code = lot.lot_internal || lot.id;
                     const isActive = activeLotCode === code;
                     return (
@@ -1348,24 +1473,15 @@ export const ScanStation = () => {
                           </span>
                         </TableCell>
                         <TableCell className="py-2.5 pe-4">
-                          <div className="flex items-center gap-1 justify-end" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
                             <Button
                               size="sm"
                               variant={isActive ? 'default' : 'outline'}
-                              className="h-9 px-2.5 text-xs gap-1.5"
+                              className="min-h-11 px-3.5 text-xs gap-1.5"
                               onClick={() => loadLot(code)}
                             >
-                              <Search className="h-3 w-3" />
-                              Scanner
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-9 w-9 p-0"
-                              title="Scanner via caméra"
-                              onClick={() => { loadLot(code); setScanOpen(false); }}
-                            >
-                              <QrCode className="h-3.5 w-3.5" />
+                              <Search className="h-3.5 w-3.5" />
+                              Ouvrir
                             </Button>
                           </div>
                         </TableCell>
@@ -1376,8 +1492,16 @@ export const ScanStation = () => {
               </Table>
             </div>
           )}
+          {filteredLots.length > SCAN_PAGE_SIZE && (
+            <div className="flex items-center justify-end gap-2 border-t px-4 py-3 text-sm text-muted-foreground">
+              <span>{lotPage * SCAN_PAGE_SIZE + 1} à {Math.min((lotPage + 1) * SCAN_PAGE_SIZE, filteredLots.length)} sur {filteredLots.length}</span>
+              <Button type="button" size="sm" variant="outline" className="min-h-11 px-3.5" disabled={lotPage === 0} onClick={() => setLotPage((p) => p - 1)}>Précédents</Button>
+              <Button type="button" size="sm" variant="outline" className="min-h-11 px-3.5" disabled={(lotPage + 1) * SCAN_PAGE_SIZE >= filteredLots.length} onClick={() => setLotPage((p) => p + 1)}>Suivants</Button>
+            </div>
+          )}
         </CardContent>
       </Card>}</DataState>
+      )}
 
       <QrScannerDialog open={scanOpen} onOpenChange={setScanOpen} onDetected={handleScanDetected} />
     </div>

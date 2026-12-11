@@ -46,6 +46,26 @@ export const productionApi = {
     return r.data;
   },
 
+  planOrder: async (id: string): Promise<unknown> => {
+    const r = await apiRequest<ApiEnvelope<unknown>>(`/production/orders/${encodeURIComponent(id)}/plan`, { method: 'POST' });
+    return r.data;
+  },
+
+  startOrder: async (id: string): Promise<unknown> => {
+    const r = await apiRequest<ApiEnvelope<unknown>>(`/production/orders/${encodeURIComponent(id)}/start`, { method: 'POST' });
+    return r.data;
+  },
+
+  completeOrder: async (id: string, payload: { actual_output_kg: number; waste_kg: number; notes?: string }): Promise<unknown> => {
+    const r = await apiRequest<ApiEnvelope<unknown>>(`/production/orders/${encodeURIComponent(id)}/complete`, { method: 'POST', body: JSON.stringify(payload) });
+    return r.data;
+  },
+
+  cancelOrder: async (id: string, reason: string): Promise<unknown> => {
+    const r = await apiRequest<ApiEnvelope<unknown>>(`/production/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) });
+    return r.data;
+  },
+
   // ── Steps ─────────────────────────────────────────────────────────────────
 
   listSteps: async (orderId: string): Promise<unknown[]> => {
@@ -80,8 +100,12 @@ export const productionApi = {
   // ── Allocations ───────────────────────────────────────────────────────────
 
   listAllocations: async (orderId: string): Promise<unknown[]> => {
-    const r = await apiRequest<ApiEnvelope<unknown[]>>(`/production/allocations?order_id=${encodeURIComponent(orderId)}`);
-    return r.data ?? [];
+    const r = await apiRequest<ApiEnvelope<Array<Record<string, unknown>>>>(`/production/allocations?order_id=${encodeURIComponent(orderId)}`);
+    return (r.data ?? []).map((row) => ({
+      ...row,
+      reception_lot_id: String(row.reception_lot_id ?? row.lot_id ?? ''),
+      allocated_quantity: Number(row.allocated_quantity ?? row.allocated_kg ?? 0),
+    }));
   },
 
   createAllocation: async (payload: Record<string, unknown>): Promise<unknown> => {

@@ -1,11 +1,16 @@
-import { useFumigationSensorReadings } from '@/hooks/useFumigation';
+import { useState } from 'react';
+import { useAddFumigationSensorReading, useFumigationSensorReadings } from '@/hooks/useFumigation';
+import { useAuthContext } from '@/contexts/AuthContext';
 import { FumigationCycle, FUMIGATION_PROTOCOL_CONFIG } from '@/types/phase2';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine, ResponsiveContainer } from 'recharts';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { Activity, Thermometer, Droplets, ShieldAlert, BadgeCheck } from 'lucide-react';
+import { Activity, Thermometer, Droplets, ShieldAlert, BadgeCheck, Plus } from 'lucide-react';
 
 interface Props {
   cycle: FumigationCycle;
@@ -13,7 +18,51 @@ interface Props {
 
 export function FumigationCCPMonitor({ cycle }: Props) {
   const { data: readings = [], isLoading } = useFumigationSensorReadings(cycle.id);
+  const addReading = useAddFumigationSensorReading();
+  const { profile, user } = useAuthContext();
+  const [manualOpen, setManualOpen] = useState(false);
+  const [conc, setConc] = useState('');
+  const [temp, setTemp] = useState('');
+  const [hum, setHum] = useState('');
+  const [leak, setLeak] = useState('0');
   const proto = FUMIGATION_PROTOCOL_CONFIG[cycle.protocol];
+
+  const submitManualReading = async () => {
+    const cNum = Number(conc);
+    const tNum = Number(temp);
+    const hNum = Number(hum);
+    const lNum = Number(leak || 0);
+    if (!Number.isFinite(cNum) || cNum < 0) return;
+    const resolvedTemp = Number.isFinite(tNum) && temp !== '' ? tNum : 22;
+    const resolvedHum = Number.isFinite(hNum) && hum !== '' ? hNum : 55;
+    await addReading.mutateAsync({
+      cycle_id: cycle.id,
+      read_at: new Date().toISOString(),
+      concentration_avg_gm3: cNum,
+      concentration_p1_gm3: cNum,
+      concentration_p2_gm3: cNum,
+      concentration_p3_gm3: cNum,
+      concentration_p4_gm3: cNum,
+      temperature_t1_c: resolvedTemp,
+      temperature_t2_c: resolvedTemp,
+      temperature_t3_c: resolvedTemp,
+      temperature_t4_c: resolvedTemp,
+      temperature_t5_c: resolvedTemp,
+      temperature_t6_c: resolvedTemp,
+      humidity_h1_percent: resolvedHum,
+      humidity_h2_percent: resolvedHum,
+      pressure_differential_pa: null,
+      external_leak_ppm: Number.isFinite(lNum) ? lNum : 0,
+      door_locked: true,
+      created_by: profile?.full_name?.trim() || user?.email?.trim() || 'Opérateur atelier',
+      source: 'MANUAL',
+    });
+    setConc('');
+    setTemp('');
+    setHum('');
+    setLeak('0');
+    setManualOpen(false);
+  };
 
   const chartData = readings.slice(-60).map((r) => ({
     time: format(new Date(r.read_at), 'HH:mm', { locale: fr }),
@@ -188,6 +237,57 @@ export function FumigationCCPMonitor({ cycle }: Props) {
       {!isLoading && readings.length === 0 && (
         <div className="text-center text-sm text-muted-foreground py-4">Aucune lecture capteur enregistrée pour ce cycle.</div>
       )}
+
+      {/* Manual CCP reading fallback when automated sensor bridge is offline */}
+      <Card>
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-sm">Relevé manuel CCP (secours capteur)</CardTitle>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11 gap-1.5"
+              onClick={() => setManualOpen((v) => !v)}
+            >
+              <Plus className="h-4 w-4" />
+              {manualOpen ? 'Fermer' : 'Ajouter un relevé'}
+            </Button>
+          </div>
+        </CardHeader>
+        {manualOpen && (
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="space-y-1">
+                <Label htmlFor="ccp-conc" className="text-xs">Concentration (g/m³) *</Label>
+                <Input id="ccp-conc" type="number" inputMode="decimal" step="0.1" className="h-11 tabular-nums" value={conc} onChange={(e) => setConc(e.target.value)} placeholder="ex: 2.5" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="ccp-temp" className="text-xs">Température (°C)</Label>
+                <Input id="ccp-temp" type="number" inputMode="decimal" step="0.1" className="h-11 tabular-nums" value={temp} onChange={(e) => setTemp(e.target.value)} placeholder="22" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="ccp-hum" className="text-xs">Humidité (%)</Label>
+                <Input id="ccp-hum" type="number" inputMode="decimal" step="0.1" className="h-11 tabular-nums" value={hum} onChange={(e) => setHum(e.target.value)} placeholder="55" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="ccp-leak" className="text-xs">Fuite ext. (ppm)</Label>
+                <Input id="ccp-leak" type="number" inputMode="decimal" step="0.01" className="h-11 tabular-nums" value={leak} onChange={(e) => setLeak(e.target.value)} placeholder="0" />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                className="min-h-11 px-4 font-semibold"
+                disabled={addReading.isPending || conc.trim() === '' || Number(conc) < 0}
+                onClick={() => void submitManualReading()}
+              >
+                Enregistrer relevé
+              </Button>
+            </div>
+          </CardContent>
+        )}
+      </Card>
     </div>
   );
 }

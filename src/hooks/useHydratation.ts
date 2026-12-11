@@ -99,6 +99,10 @@ export function useRecordExitHumidity() {
 type CloseHydrationInput = {
   id: string;
   non_conformity_action?: HydrationNonConformityAction;
+  weight_in_kg?: number;
+  weight_out_kg?: number;
+  waste_kg?: number;
+  steam_injected_kg?: number;
 };
 
 export function useCloseHydrationCycle() {

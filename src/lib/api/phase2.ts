@@ -707,7 +707,16 @@ export const phase2Api = {
     return response.data;
   },
 
-  closeHydrationCycle: async (id: string, payload: { non_conformity_action?: HydrationNonConformityAction }) => {
+  closeHydrationCycle: async (
+    id: string,
+    payload: {
+      non_conformity_action?: HydrationNonConformityAction;
+      weight_in_kg?: number;
+      weight_out_kg?: number;
+      waste_kg?: number;
+      steam_injected_kg?: number;
+    },
+  ) => {
     const response = await apiRequest<ApiEnvelope<HydrationCycle>>(`/phase2/hydration/cycles/${id}/close`, {
       method: 'POST',
       body: JSON.stringify(payload),

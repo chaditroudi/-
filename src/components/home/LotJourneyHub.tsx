@@ -4,6 +4,7 @@ import { useAuthContext } from '@/contexts/AuthContext';
 import { canRead, canWrite } from '@/lib/apiAccess';
 import { DataState } from '@/components/shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -54,6 +55,7 @@ interface LotJourneyHubProps {
 }
 
 export function LotJourneyHub({ onNavigate, accessibleTabs, compact = true }: LotJourneyHubProps) {
+  const { t } = useTranslation();
   const { roles } = useAuthContext();
   const [query, setQuery] = useState('');
   const [selectedLotId, setSelectedLotId] = useState<string | null>(null);
@@ -223,13 +225,13 @@ export function LotJourneyHub({ onNavigate, accessibleTabs, compact = true }: Lo
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2 text-lg">
             <Link2 className="h-4 w-4 text-primary" />
-            Suivre un lot
+            {t('hubs.trackLot', 'Suivre un lot')}
           </CardTitle>
           {golden.data && (
             <div className="flex flex-wrap gap-1.5 text-xs">
-              <Badge variant="secondary">{golden.data.inProgress} en cours</Badge>
+              <Badge variant="secondary">{t('hubs.lotsInProgress', '{{count}} en cours', { count: golden.data.inProgress })}</Badge>
               {golden.data.broken > 0 && (
-                <Badge className="bg-red-600 text-white">{golden.data.broken} cassé</Badge>
+                <Badge className="bg-red-600 text-white">{t('hubs.lotsBroken', '{{count}} cassé', { count: golden.data.broken })}</Badge>
               )}
             </div>
           )}
@@ -246,14 +248,14 @@ export function LotJourneyHub({ onNavigate, accessibleTabs, compact = true }: Lo
             <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="ps-9"
-              placeholder="N° lot"
+              placeholder={t('hubs.lotPlaceholder', 'N° lot')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <Button type="submit">Suivre</Button>
+          <Button type="submit">{t('hubs.trackBtn', 'Suivre')}</Button>
           <Button type="button" variant="outline" onClick={() => onNavigate('scan')}>
-            Scan
+            {t('nav.scan', 'Scan')}
           </Button>
         </form>
       </CardHeader>
@@ -507,7 +509,7 @@ export function LotJourneyHub({ onNavigate, accessibleTabs, compact = true }: Lo
                     )
                   }
                 >
-                  Passport <ExternalLink className="h-3.5 w-3.5" />
+                  Passeport <ExternalLink className="h-3.5 w-3.5" />
                 </Button>
                 {canWrite(roles, 'recall') && <Button
                   type="button"

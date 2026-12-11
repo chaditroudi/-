@@ -42,7 +42,7 @@ import { listLocalDrafts, type LocalIntakeDraft } from '@/lib/offline/draftStore
 import { listOutbox, subscribeOutbox, type OutboxItem } from '@/lib/offline/outbox';
 import { getDraftWaitingFor } from '@/lib/receptionIntake';
 import { getReceptionPermissions } from '@/lib/receptionWorkflow';
-import { canPerformAction } from '@/lib/roleAccess';
+import { canPerformAction, getShellDensity } from '@/lib/roleAccess';
 import { cn } from '@/lib/utils';
 import {
   useAbandonReceptionDraftMutation,
@@ -225,11 +225,15 @@ const HistoryPage = ({ params, isLast, onMore, onOpen, onRows }: {
   );
 };
 
-const HistorySection = ({ onOpen, onDailyReport }: { onOpen: (reception: ReceptionV2) => void; onDailyReport: () => void }) => {
+const HistorySection = ({ onOpen, onDailyReport, floorInspector = false }: {
+  onOpen: (reception: ReceptionV2) => void;
+  onDailyReport: () => void;
+  floorInspector?: boolean;
+}) => {
   const { t } = useTranslation();
   const [search, setSearch] = useState(() => ss.get('rdv2-search', ''));
   const [term, setTerm] = useState(search);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(floorInspector ? 'LIBERE,BLOQUE,REJETE' : '');
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
   const [cursors, setCursors] = useState<Array<string | undefined>>([undefined]);
   const [firstPageCount, setFirstPageCount] = useState<number | null>(null);
@@ -248,6 +252,22 @@ const HistorySection = ({ onOpen, onDailyReport }: { onOpen: (reception: Recepti
     limit: HISTORY_PAGE_SIZE,
   }), [dateRange, status, term]);
 
+  const statusFilters = floorInspector
+    ? [
+        { value: 'LIBERE,BLOQUE,REJETE', label: t('receptionList.filter.all') },
+        { value: 'LIBERE', label: t('receptionList.filter.released') },
+        { value: 'BLOQUE', label: t('receptionList.filter.blocked') },
+        { value: 'REJETE', label: t('receptionList.filter.rejected') },
+      ]
+    : [
+        { value: '', label: t('receptionList.filter.all') },
+        { value: 'EN_ATTENTE_QC,EN_QC', label: t('receptionList.filter.inQc') },
+        { value: 'LIBERE', label: t('receptionList.filter.released') },
+        { value: 'BLOQUE', label: t('receptionList.filter.blocked') },
+        { value: 'REJETE', label: t('receptionList.filter.rejected') },
+        { value: 'ANNULE', label: t('receptionList.filter.cancelled') },
+      ];
+
   return (
     <div className="space-y-3">
       <div className="relative">
@@ -261,31 +281,26 @@ const HistorySection = ({ onOpen, onDailyReport }: { onOpen: (reception: Recepti
         />
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        {[
-          { value: '', label: t('receptionList.filter.all') },
-          { value: 'EN_ATTENTE_QC,EN_QC', label: t('receptionList.filter.inQc') },
-          { value: 'LIBERE', label: t('receptionList.filter.released') },
-          { value: 'BLOQUE', label: t('receptionList.filter.blocked') },
-          { value: 'REJETE', label: t('receptionList.filter.rejected') },
-          { value: 'ANNULE', label: t('receptionList.filter.cancelled') },
-        ].map((filter) => (
+        {statusFilters.map((filter) => (
           <Button
             key={filter.value || 'all'}
             type="button"
             size="sm"
             aria-pressed={status === filter.value}
             variant={status === filter.value ? 'secondary' : 'ghost'}
-            className={cn('rounded-full', status === filter.value && 'bg-accent text-accent-foreground')}
+            className={cn('rounded-full min-h-10', status === filter.value && 'bg-accent text-accent-foreground')}
             onClick={() => setStatus(filter.value)}
           >
             {filter.label}
           </Button>
         ))}
         <DateRangeFilter dateRange={dateRange} onDateRangeChange={setDateRange} />
-        <Button type="button" size="sm" variant="outline" className="ms-auto gap-1.5" onClick={onDailyReport}>
-          <Printer className="h-4 w-4" />
-          {t('receptionList.dailyReport')}
-        </Button>
+        {!floorInspector && (
+          <Button type="button" size="sm" variant="outline" className="ms-auto gap-1.5" onClick={onDailyReport}>
+            <Printer className="h-4 w-4" />
+            {t('receptionList.dailyReport')}
+          </Button>
+        )}
       </div>
       <div className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
         <ReceptionListHead />
@@ -448,19 +463,25 @@ export const ReceptionDashboardV2 = ({
   );
   // QC is offered only to the roles the server accepts for inspections (RG-Q12 keeps reception staff out).
   const canRunQc = permissions.canRunQc;
+  const isFloorInspector = useMemo(
+    () => getShellDensity(roles) === 'floor' && canRunQc && !canManageReception,
+    [canManageReception, canRunQc, roles],
+  );
   const [subTab, setSubTab] = useState<SubTab>(() => {
     // Inspectors land on their queue; everyone else on the day's work.
     const roleDefault: SubTab = canRunQc && !canManageReception ? 'qc' : 'today';
     const saved = ss.get('rdv2-subtab', roleDefault);
+    if (isFloorInspector && saved !== 'qc' && saved !== 'registry') return 'qc';
     return VALID_SUB_TABS.includes(saved as SubTab) ? (saved as SubTab) : roleDefault;
   });
+  const effectiveSubTab: SubTab = isFloorInspector && subTab !== 'qc' && subTab !== 'registry' ? 'qc' : subTab;
   const [workspace, setWorkspace] = useState<WorkspaceTarget | null>(null);
   const [intake, setIntake] = useState<IntakeTarget | null>(null);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const activeTabRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     activeTabRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [subTab, i18n.language]);
+  }, [effectiveSubTab, i18n.language]);
 
   const updateSubTab = useCallback((v: SubTab) => { setSubTab(v); ss.set('rdv2-subtab', v); onViewChange?.(v); }, [onViewChange]);
 
@@ -475,12 +496,13 @@ export const ReceptionDashboardV2 = ({
       return;
     }
     const target = initialView === 'tablet' ? 'today' : initialView;
-    if (VALID_SUB_TABS.includes(target as SubTab) && target !== subTab) {
+    const normalized = isFloorInspector && target !== 'qc' && target !== 'registry' ? 'qc' : target;
+    if (VALID_SUB_TABS.includes(normalized as SubTab) && normalized !== effectiveSubTab) {
       setWorkspace(null);
-      setSubTab(target as SubTab);
-      ss.set('rdv2-subtab', target);
+      setSubTab(normalized as SubTab);
+      ss.set('rdv2-subtab', normalized);
     }
-  }, [initialView, permissions.canRegister, subTab]);
+  }, [effectiveSubTab, initialView, isFloorInspector, permissions.canRegister]);
 
   const todayStart = useMemo(startOfToday, []);
   const todayQuery = useSearchReceptionsQuery({ from: todayStart, limit: 100 });
@@ -527,14 +549,19 @@ export const ReceptionDashboardV2 = ({
     );
   }
 
-  const tabs: Array<{ value: SubTab; icon: typeof Clock3; key: string; badge: number | null; badgeClass?: string }> = [
-    { value: 'today', icon: Clock3, key: 'today', badge: todayRows.length || null },
-    { value: 'pending', icon: ListChecks, key: 'pending', badge: (drafts.length + awaitingQcCount + blockedCount) || null, badgeClass: 'bg-amber-600 text-white' },
-    { value: 'registry', icon: History, key: 'registry', badge: null },
-    ...(canRunQc ? [{ value: 'qc' as SubTab, icon: QrCode, key: 'qc', badge: awaitingQcCount || null, badgeClass: 'bg-amber-600 text-white' }] : []),
-    { value: 'bra', icon: FileText, key: 'bra', badge: null },
-    { value: 'alerts', icon: AlertTriangle, key: 'alerts', badge: alerts.length || null, badgeClass: 'bg-red-600 text-white' },
-  ];
+  const tabs: Array<{ value: SubTab; icon: typeof Clock3; key: string; badge: number | null; badgeClass?: string }> = isFloorInspector
+    ? [
+        { value: 'qc', icon: QrCode, key: 'qcInspect', badge: awaitingQcCount || null, badgeClass: 'bg-amber-600 text-white' },
+        { value: 'registry', icon: History, key: 'qcDone', badge: null },
+      ]
+    : [
+        { value: 'today', icon: Clock3, key: 'today', badge: todayRows.length || null },
+        { value: 'pending', icon: ListChecks, key: 'pending', badge: (drafts.length + awaitingQcCount + blockedCount) || null, badgeClass: 'bg-amber-600 text-white' },
+        { value: 'registry', icon: History, key: 'registry', badge: null },
+        ...(canRunQc ? [{ value: 'qc' as SubTab, icon: QrCode, key: 'qc', badge: awaitingQcCount || null, badgeClass: 'bg-amber-600 text-white' }] : []),
+        { value: 'bra', icon: FileText, key: 'bra', badge: null },
+        { value: 'alerts', icon: AlertTriangle, key: 'alerts', badge: alerts.length || null, badgeClass: 'bg-red-600 text-white' },
+      ];
   // Known only once the lists have answered; an unknown count is never shown as zero.
   const known = (value: number) => (activePage ? value : null);
 
@@ -543,27 +570,31 @@ export const ReceptionDashboardV2 = ({
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <h2 className="font-display text-3xl font-semibold leading-tight">
-            {subTab === 'qc' && !canManageReception ? t('dock.qc') : t('receptionList.title')}
+            {isFloorInspector || (effectiveSubTab === 'qc' && !canManageReception) ? t('dock.qc') : t('receptionList.title')}
           </h2>
-          <p className="text-muted-foreground">{t('receptionList.subtitle')}</p>
+          <p className="text-muted-foreground">
+            {isFloorInspector ? t('receptionList.subtitleQc') : t('receptionList.subtitle')}
+          </p>
         </div>
-        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <Button type="button" variant="outline" size="lg" className="gap-2 max-sm:flex-1" onClick={() => setNoticeOpen(true)}>
-            <Bell className="h-4 w-4" />
-            <span className="max-sm:hidden">{t('receptionList.preNotices')}</span>
-            <span className="sm:hidden">{t('receptionList.preNoticesShort')}</span>
-            {todayNotices.length > 0 ? ` (${todayNotices.length})` : ''}
-          </Button>
-          {canManageReception && (
-            <Button type="button" size="xl" className="gap-2 font-semibold max-sm:flex-1" onClick={() => setIntake({})}>
-              <Plus className="h-5 w-5" />
-              {t('receptions.new')}
+        {!isFloorInspector && (
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            <Button type="button" variant="outline" size="lg" className="gap-2 max-sm:flex-1" onClick={() => setNoticeOpen(true)}>
+              <Bell className="h-4 w-4" />
+              <span className="max-sm:hidden">{t('receptionList.preNotices')}</span>
+              <span className="sm:hidden">{t('receptionList.preNoticesShort')}</span>
+              {todayNotices.length > 0 ? ` (${todayNotices.length})` : ''}
             </Button>
-          )}
-        </div>
+            {canManageReception && (
+              <Button type="button" size="xl" className="gap-2 font-semibold max-sm:flex-1" onClick={() => setIntake({})}>
+                <Plus className="h-5 w-5" />
+                {t('receptions.new')}
+              </Button>
+            )}
+          </div>
+        )}
       </header>
 
-      {subTab !== 'qc' && (
+      {!isFloorInspector && effectiveSubTab !== 'qc' && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat label={t('receptionList.stat.today')} value={todayPage ? todayRows.length : null} />
           <Stat label={t('receptionList.stat.drafts')} value={drafts.length} />
@@ -572,7 +603,7 @@ export const ReceptionDashboardV2 = ({
         </div>
       )}
 
-      {todayNotices.length > 0 && (
+      {!isFloorInspector && todayNotices.length > 0 && (
         <button
           type="button"
           onClick={() => setNoticeOpen(true)}
@@ -587,24 +618,35 @@ export const ReceptionDashboardV2 = ({
         </button>
       )}
 
-      <Tabs dir={i18n.dir()} value={subTab} onValueChange={(v) => updateSubTab(v as SubTab)}>
+      <Tabs dir={i18n.dir()} value={effectiveSubTab} onValueChange={(v) => updateSubTab(v as SubTab)}>
         <div className="-mx-1 overflow-x-auto px-1 pb-1 scrollbar-hide">
-          <TabsList className="flex h-auto min-w-max justify-start gap-1.5 rounded-2xl border bg-card p-1.5 shadow-sm max-sm:grid max-sm:w-full max-sm:min-w-0 max-sm:grid-cols-3" aria-label={t('receptionList.tabs.label')}>
+          <TabsList
+            className={cn(
+              'h-auto justify-start gap-1.5 rounded-2xl border bg-card p-1.5 shadow-sm',
+              isFloorInspector
+                ? 'grid w-full grid-cols-2'
+                : 'flex min-w-max max-sm:grid max-sm:w-full max-sm:min-w-0 max-sm:grid-cols-3',
+            )}
+            aria-label={t('receptionList.tabs.label')}
+          >
             {tabs.map((tab) => {
-              const active = subTab === tab.value;
+              const active = effectiveSubTab === tab.value;
               return (
                 <TabsTrigger
                   key={tab.value}
                   value={tab.value}
                   ref={active ? activeTabRef : undefined}
                   className={cn(
-                    'relative flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:shadow-none max-sm:min-h-14 max-sm:flex-col max-sm:gap-1 max-sm:px-1.5 max-sm:text-xs',
+                    'relative flex items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:shadow-none',
+                    isFloorInspector
+                      ? 'min-h-14 text-base'
+                      : 'min-h-11 max-sm:min-h-14 max-sm:flex-col max-sm:gap-1 max-sm:px-1.5 max-sm:text-xs',
                     active ? 'bg-accent text-accent-foreground data-[state=active]:bg-accent' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
                   )}
                 >
-                  <tab.icon className="h-4 w-4 shrink-0 max-sm:h-5 max-sm:w-5" />
-                  <span className="max-sm:hidden">{t(`receptionList.tabs.${tab.key}`)}</span>
-                  <span className="hidden max-sm:inline">{t(`receptionList.tabs.${tab.key}Short`)}</span>
+                  <tab.icon className={cn('shrink-0', isFloorInspector ? 'h-5 w-5' : 'h-4 w-4 max-sm:h-5 max-sm:w-5')} />
+                  <span className={isFloorInspector ? '' : 'max-sm:hidden'}>{t(`receptionList.tabs.${tab.key}`)}</span>
+                  {!isFloorInspector && <span className="hidden max-sm:inline">{t(`receptionList.tabs.${tab.key}Short`)}</span>}
                   {tab.badge != null && (
                     <span className={cn('flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-bold leading-none text-primary-foreground', tab.badgeClass)}>
                       {tab.badge}
@@ -616,28 +658,42 @@ export const ReceptionDashboardV2 = ({
           </TabsList>
         </div>
 
-        <TabsContent value="today" className="mt-3">
-          <DataState source={todaySource} data={todayPage} isEmpty={todayRows.length === 0} what={t('receptionList.todayWhat')} empty={t('receptionList.todayEmpty')}>
-            <div className="grid gap-3 md:grid-cols-2">
-              {todayRows.map((reception) => <TodayTask key={reception.id} reception={reception} onOpen={openReception} />)}
-            </div>
-          </DataState>
-        </TabsContent>
+        {!isFloorInspector && (
+          <TabsContent value="today" className="mt-3">
+            <DataState
+              source={todaySource}
+              data={todayPage}
+              isEmpty={todayRows.length === 0}
+              what={t('receptionList.todayWhat')}
+              empty={permissions.canRegister ? t('receptionList.todayEmpty') : "Aucune réception enregistrée aujourd'hui."}
+            >
+              <div className="grid gap-3 md:grid-cols-2">
+                {todayRows.map((reception) => <TodayTask key={reception.id} reception={reception} onOpen={openReception} />)}
+              </div>
+            </DataState>
+          </TabsContent>
+        )}
 
-        <TabsContent value="pending" className="mt-4">
-          <DataState source={activeSource} data={activePage} isEmpty={false} what={t('receptionList.pendingWhat')}>
-            <PendingSection
-              canManage={canManageReception}
-              userId={user?.id ?? null}
-              activeReceptions={activeRows}
-              onOpen={openReception}
-              onResume={(draftId) => setIntake({ draftId })}
-            />
-          </DataState>
-        </TabsContent>
+        {!isFloorInspector && (
+          <TabsContent value="pending" className="mt-4">
+            <DataState source={activeSource} data={activePage} isEmpty={false} what={t('receptionList.pendingWhat')}>
+              <PendingSection
+                canManage={canManageReception}
+                userId={user?.id ?? null}
+                activeReceptions={activeRows}
+                onOpen={openReception}
+                onResume={(draftId) => setIntake({ draftId })}
+              />
+            </DataState>
+          </TabsContent>
+        )}
 
         <TabsContent value="registry" className="mt-4">
-          <HistorySection onOpen={openReception} onDailyReport={() => printDailyReceptionReport(todayRows)} />
+          <HistorySection
+            floorInspector={isFloorInspector}
+            onOpen={openReception}
+            onDailyReport={() => printDailyReceptionReport(todayRows)}
+          />
         </TabsContent>
 
         {canRunQc && (
@@ -648,16 +704,20 @@ export const ReceptionDashboardV2 = ({
           </TabsContent>
         )}
 
-        <TabsContent value="bra" className="mt-4">
-          <BonReceptionAchatDashboard />
-        </TabsContent>
+        {!isFloorInspector && (
+          <>
+            <TabsContent value="bra" className="mt-4">
+              <BonReceptionAchatDashboard />
+            </TabsContent>
 
-        <TabsContent value="alerts" className="mt-4">
-          <AlertsPanel />
-        </TabsContent>
+            <TabsContent value="alerts" className="mt-4">
+              <AlertsPanel />
+            </TabsContent>
+          </>
+        )}
       </Tabs>
 
-      <InboundNoticeDialog open={noticeOpen} onOpenChange={setNoticeOpen} suppliers={suppliers} />
+      {!isFloorInspector && <InboundNoticeDialog open={noticeOpen} onOpenChange={setNoticeOpen} suppliers={suppliers} />}
     </div>
   );
 };

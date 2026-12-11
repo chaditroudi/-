@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,7 @@ import {
 } from '@/types/phase2';
 import { ArrowRight, CheckCircle2, OctagonX, Printer, ShieldCheck, Play, Loader2 } from 'lucide-react';
 import { LotSelector } from '../LotSelector';
-import { AvailableLot } from '@/hooks/useAvailableLotsForPhase2';
+import { AvailableLot, useAvailableLotsForPhase2 } from '@/hooks/useAvailableLotsForPhase2';
 import { useAuth } from '@/hooks/useAuth';
 import { NumericSignaturePad } from '@/components/shared/NumericSignatureDialog';
 import { PhotoCapture } from '@/components/reception/PhotoCapture';
@@ -36,18 +36,43 @@ interface Props {
   onOpenChange: (v: boolean) => void;
   cycle?: FumigationCycle | null;
   currentUser?: string;
+  initialLotNumber?: string | null;
 }
 
 const fieldLabel = 'text-sm font-medium';
 
 // ─── Create form ────────────────────────────────────────────────────────────
 
-function CreateForm({ onCreated, currentUser }: { onCreated: () => void; currentUser: string }) {
+function CreateForm({
+  onCreated,
+  currentUser,
+  initialLotNumber,
+}: {
+  onCreated: () => void;
+  currentUser: string;
+  initialLotNumber?: string | null;
+}) {
   const { t } = useTranslation();
   const create = useCreateFumigationCycle();
+  const { data: availableLots = [] } = useAvailableLotsForPhase2();
   const [chamber, setChamber] = useState<FumigationChamber>('FU-01');
   const [protocol, setProtocol] = useState<FumigationProtocol>('FUM-PH3-72');
   const [selectedLots, setSelectedLots] = useState<AvailableLot[]>([]);
+  const [prefilledKey, setPrefilledKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!initialLotNumber || prefilledKey === initialLotNumber || availableLots.length === 0) return;
+    const match = availableLots.find(
+      (lot) => lot.reception_number === initialLotNumber || lot.id === initialLotNumber,
+    );
+    if (match) {
+      setPrefilledKey(initialLotNumber);
+      setSelectedLots([match]);
+      if (match.is_bio && !FUMIGATION_PROTOCOL_CONFIG[protocol].allows_bio) {
+        setProtocol('FUM-CO2-96');
+      }
+    }
+  }, [availableLots, initialLotNumber, prefilledKey, protocol]);
 
   const proto = FUMIGATION_PROTOCOL_CONFIG[protocol];
   const totalKg = selectedLots.reduce((s, l) => s + (l.quantity_total ?? 0), 0);
@@ -147,7 +172,7 @@ function CreateForm({ onCreated, currentUser }: { onCreated: () => void; current
         )}
       </div>
 
-      <Button size="xl" className="w-full" onClick={handleCreate} disabled={create.isPending}>
+      <Button size="xl" className="w-full" onClick={handleCreate} disabled={create.isPending || selectedLots.length === 0}>
         {create.isPending && <Loader2 className="animate-spin" />}
         {t('fumigation.create.submit')}
       </Button>
@@ -238,6 +263,23 @@ function CycleView({ cycle, currentUser }: { cycle: FumigationCycle; currentUser
   const [residualPpm, setResidualPpm] = useState(String(cycle.residual_concentration_ppm ?? ''));
   // The server refuses T0 without at least one disposition photo; this is where the operator adds it.
   const [photos, setPhotos] = useState<string[]>(cycle.photo_disposition_urls ?? []);
+
+  useEffect(() => {
+    setDosage({
+      dose_applied_g: String(cycle.dose_applied_g ?? ''),
+      product_lot_number: cycle.product_lot_number ?? '',
+      product_expiry_date: cycle.product_expiry_date?.slice(0, 10) ?? '',
+    });
+    setResidualPpm(String(cycle.residual_concentration_ppm ?? ''));
+    setPhotos(cycle.photo_disposition_urls ?? []);
+  }, [
+    cycle.id,
+    cycle.dose_applied_g,
+    cycle.product_lot_number,
+    cycle.product_expiry_date,
+    cycle.residual_concentration_ppm,
+    cycle.photo_disposition_urls,
+  ]);
 
   const signerId = user?.id || currentUser;
   const signerName =
@@ -512,7 +554,13 @@ function CycleView({ cycle, currentUser }: { cycle: FumigationCycle; currentUser
 
 // ─── Dialog shell ───────────────────────────────────────────────────────────
 
-export function FumigationCycleDialog({ open, onOpenChange, cycle, currentUser = 'Utilisateur' }: Props) {
+export function FumigationCycleDialog({
+  open,
+  onOpenChange,
+  cycle,
+  currentUser = 'Utilisateur',
+  initialLotNumber,
+}: Props) {
   const { t } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -528,7 +576,11 @@ export function FumigationCycleDialog({ open, onOpenChange, cycle, currentUser =
         {cycle ? (
           <CycleView cycle={cycle} currentUser={currentUser} />
         ) : (
-          <CreateForm onCreated={() => onOpenChange(false)} currentUser={currentUser} />
+          <CreateForm
+            onCreated={() => onOpenChange(false)}
+            currentUser={currentUser}
+            initialLotNumber={initialLotNumber}
+          />
         )}
       </DialogContent>
     </Dialog>

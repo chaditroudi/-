@@ -12,6 +12,24 @@ const STORAGE_ROLES = [
   "responsable_maintenance", "technicien_maintenance",
 ];
 
+/** Zone & location structure mutations require stock supervision or plant/admin authority. */
+const STORAGE_ZONE_ADMIN_ROLES = [
+  "responsable_stock",
+  "directeur_usine",
+  "directeur_general",
+  "administrateur_systeme",
+];
+
+/** Physical stock moves are restricted to warehouse, logistics, and reception personnel. */
+const STORAGE_MOVE_ROLES = [
+  "responsable_stock",
+  "magasinier_wms",
+  "responsable_logistique",
+  "responsable_reception",
+  "chef_reception",
+  "operateur_reception",
+];
+
 const compactIds = (...values: unknown[]) =>
   values.flat().map((value) => String(value || "")).filter(Boolean);
 
@@ -72,6 +90,7 @@ export class StorageController {
 
   @Post("module3/zones")
   @HttpCode(201)
+  @Roles(...STORAGE_ZONE_ADMIN_ROLES)
   async createZone(@Req() req: any, @Body() body: any) {
     const data = await this.storageService.createZone(body || {});
     publishRows([data], "storage_zones", "INSERT", req.auth?.user?.id || null, "storage_zone_created");
@@ -79,6 +98,7 @@ export class StorageController {
   }
 
   @Put("module3/zones/:id")
+  @Roles(...STORAGE_ZONE_ADMIN_ROLES)
   async updateZone(@Req() req: any, @Param("id") id: string, @Body() body: any) {
     const data = await this.storageService.updateZone(id, body || {});
     publishRows([data], "storage_zones", "UPDATE", req.auth?.user?.id || null, "storage_zone_updated");
@@ -86,6 +106,7 @@ export class StorageController {
   }
 
   @Delete("module3/zones/:id")
+  @Roles(...STORAGE_ZONE_ADMIN_ROLES)
   async deleteZone(@Req() req: any, @Param("id") id: string) {
     const data = await this.storageService.deleteZone(id);
     publishRealtimeDbChange({ type: "storage_zone_deleted", table: "storage_zones", action: "DELETE", actorId: req.auth?.user?.id || null, rowIds: [id], relatedTables: ["storage_locations"] });
@@ -94,6 +115,7 @@ export class StorageController {
 
   @Post("module3/locations")
   @HttpCode(201)
+  @Roles(...STORAGE_ZONE_ADMIN_ROLES)
   async createLocation(@Req() req: any, @Body() body: any) {
     const data = await this.storageService.createLocation(body || {});
     publishRows([data], "storage_locations", "INSERT", req.auth?.user?.id || null, "storage_location_created");
@@ -101,6 +123,7 @@ export class StorageController {
   }
 
   @Put("module3/locations/:id")
+  @Roles(...STORAGE_ZONE_ADMIN_ROLES)
   async updateLocation(@Req() req: any, @Param("id") id: string, @Body() body: any) {
     const data = await this.storageService.updateLocation(id, body || {});
     publishRows([data], "storage_locations", "UPDATE", req.auth?.user?.id || null, "storage_location_updated");
@@ -108,6 +131,7 @@ export class StorageController {
   }
 
   @Delete("module3/locations/:id")
+  @Roles(...STORAGE_ZONE_ADMIN_ROLES)
   async deleteLocation(@Req() req: any, @Param("id") id: string) {
     const data = await this.storageService.deleteLocation(id);
     publishRealtimeDbChange({ type: "storage_location_deleted", table: "storage_locations", action: "DELETE", actorId: req.auth?.user?.id || null, rowIds: [id] });
@@ -115,6 +139,7 @@ export class StorageController {
   }
 
   @Post("module3/seed")
+  @Roles(...STORAGE_ZONE_ADMIN_ROLES)
   async seedModule3() {
     const data = await this.storageService.seedModule3();
     publishRealtimeDbChange({
@@ -184,6 +209,7 @@ export class StorageController {
   }
 
   @Post("move")
+  @Roles(...STORAGE_MOVE_ROLES)
   async moveStock(@Req() req: any, @Body() body: any) {
     const roles = getRequestRoles(req);
     const allowOverride = roles.some((role) =>

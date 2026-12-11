@@ -12,26 +12,26 @@
  */
 export const WORKER_DARIJA: Record<string, string> = {
   // Reception
-  'reception.validate': 'سجّل الاستلام',
+  'reception.validate': 'أكّد وسجّل الاستقبال',
   'reception.startQc': 'ابدأ الكنترول',
-  'reception.saveDraft': 'احفظ المسودّة',
+  'reception.saveDraft': 'خلّي المسودّة',
 
   // QC
-  'qc.continue': 'كمّل',
+  'qc.continue': 'كمّل الكنترول',
   'qc.back': 'ارجع',
   'qc.accept': 'اقبل',
   'qc.reject': 'ارفض',
-  'qc.quarantine': 'حجر',
+  'qc.quarantine': 'حطّ في الحجر',
 
   // Production stages
-  'production.start': 'ابدأ',
+  'production.start': 'ابدأ توّا',
   'production.finish': 'كمّل المرحلة',
-  'production.done': 'تمّ',
+  'production.done': 'كمل',
 
   // Shared
   'common.confirm': 'أكّد',
   'common.cancel': 'الغي',
-  'common.retry': 'عاود',
+  'common.retry': 'عاود مرّة أخرى',
 };
 
 /** Secondary Darija tooltip for a verified action key; undefined if not verified. */

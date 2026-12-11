@@ -1,6 +1,6 @@
 import { DataState } from '@/components/shared/DataState';
 import { RealtimeIndicator } from '@/components/layout/RealtimeIndicator';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { canRead } from '@/lib/apiAccess';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,13 @@ import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   Bell, AlertTriangle, Clock, CheckCircle, XCircle,
   Package, Factory, Shield, Truck, Thermometer,
@@ -42,6 +49,19 @@ import { SummaryStrip } from '@/components/shared/SummaryStrip';
    TEMPERATURE: Thermometer
  };
 
+const MUTED_ALERTS_STORAGE_KEY = 'datte_erp_muted_alert_ids';
+
+const loadMutedIds = (): Set<string> => {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(MUTED_ALERTS_STORAGE_KEY) : null;
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter((x): x is string => typeof x === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+};
+
 export const FactoryAlertsCenter = () => {
    const { t, i18n } = useTranslation();
    const [activeTab, setActiveTab] = useState('live');
@@ -49,7 +69,15 @@ export const FactoryAlertsCenter = () => {
    const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
    const [dateFrom, setDateFrom] = useState<string>('');
    const [dateTo, setDateTo] = useState<string>('');
-   const [mutedIds, setMutedIds] = useState<Set<string>>(new Set());
+   const [mutedIds, setMutedIds] = useState<Set<string>>(() => loadMutedIds());
+
+   useEffect(() => {
+     try {
+       window.localStorage.setItem(MUTED_ALERTS_STORAGE_KEY, JSON.stringify([...mutedIds]));
+     } catch {
+       // Ignore storage quota errors
+     }
+   }, [mutedIds]);
 
    const getLocale = () => {
      switch (i18n.language) {
@@ -74,7 +102,17 @@ export const FactoryAlertsCenter = () => {
      QUALITY: t('alerts.categories.QUALITY'),
      STOCK: t('alerts.categories.STOCK'),
      SYSTEM: t('alerts.categories.SYSTEM'),
-     PURCHASING: t('alerts.categories.PURCHASING')
+     PURCHASING: t('alerts.categories.PURCHASING'),
+   };
+
+   const allCategoryLabels: Record<string, string> = {
+     ...categoryLabels,
+     TRACEABILITY: t('nav.traceability', { defaultValue: 'Traçabilité' }),
+     TEMPERATURE: t('alerts.categories.TEMPERATURE', { defaultValue: 'Température' }),
+     FUMIGATION: 'Fumigation',
+     MAINTENANCE: t('nav.maintenance', { defaultValue: 'Maintenance' }),
+     LOGISTICS: t('nav.logistics', { defaultValue: 'Logistique' }),
+     EXPORT: t('nav.export', { defaultValue: 'Export' }),
    };
 
    // Action labels from i18n
@@ -93,7 +131,8 @@ export const FactoryAlertsCenter = () => {
    const summary = useNotificationSummary();
    const { data: notifications = [], isLoading: notifLoading, refetch: refetchNotifications } = notificationSource;
    const { recentNotifications, lastRealtimeAt } = useNotificationRealtimeState();
-   const { roles } = useAuthContext();
+   const { roles, profile, user } = useAuthContext();
+   const actorName = profile?.full_name?.trim() || user?.email?.trim() || t('production.operator');
    const canAudit = canRead(roles, 'auditLogs');
    const canReadReceptionAlerts = canRead(roles, 'receptionAlerts');
    const auditSource = useAuditLogs(undefined, undefined, canAudit);
@@ -122,7 +161,7 @@ export const FactoryAlertsCenter = () => {
      if (mutedIds.has(n.id)) return false;
      if (searchTerm && !n.title.toLowerCase().includes(searchTerm.toLowerCase()) &&
          !n.message.toLowerCase().includes(searchTerm.toLowerCase())) return false;
-     if (categoryFilter && n.category !== categoryFilter) return false;
+     if (categoryFilter && n.category?.toUpperCase() !== categoryFilter) return false;
      if (!inDateRange(n.created_at)) return false;
      return true;
    });
@@ -167,7 +206,18 @@ export const FactoryAlertsCenter = () => {
                )}
              </CardTitle>
              <div className="flex items-center gap-2">
-               <Button variant="outline" size="sm" onClick={handleRefresh}>
+               {mutedIds.size > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11 px-3"
+                    onClick={() => setMutedIds(new Set())}
+                  >
+                    <Bell className="h-4 w-4 me-1.5" />
+                    Réafficher masquées ({mutedIds.size})
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" className="min-h-11 px-3" onClick={handleRefresh}>
                  <RefreshCw className="h-4 w-4 me-1" />
                  {t('common.refresh')}
                </Button>
@@ -288,7 +338,7 @@ export const FactoryAlertsCenter = () => {
                  notifications={filteredNotifications}
                  isLoading={notifLoading}
                  severityConfig={severityConfig}
-                 categoryLabels={categoryLabels}
+                 categoryLabels={allCategoryLabels}
                  getLocale={getLocale}
                  mutedIds={mutedIds}
                  onMute={(id) => setMutedIds(prev => new Set([...prev, id]))}
@@ -306,7 +356,7 @@ export const FactoryAlertsCenter = () => {
              </TabsContent>
 
              <TabsContent value="reception" className="mt-4">
-               <DataState source={receptionSource} data={receptionSource.data} what="les alertes de réception" isEmpty={false}><ReceptionAlertsPanel
+               <DataState source={receptionSource} data={receptionSource.data} what="les alertes de réception" isEmpty={false}><ReceptionAlertsPanel actorName={actorName}
                  alerts={receptionAlerts.filter(a =>
                    !searchTerm ||
                    a.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -377,7 +427,8 @@ export const FactoryAlertsCenter = () => {
          <div className="space-y-2">
            {notifications.map((notification) => {
              const config = severityConfig[notification.severity] || severityConfig.info;
-             const Icon = alertTypeIcons[notification.category] || Bell;
+             const upperCategory = notification.category?.toUpperCase?.() ?? '';
+             const Icon = alertTypeIcons[upperCategory] || Bell;
 
              return (
                <Card
@@ -402,7 +453,7 @@ export const FactoryAlertsCenter = () => {
                        <div className="flex items-center gap-2 flex-wrap">
                          <span className="font-semibold">{notification.title}</span>
                          <Badge variant="outline" className="text-xs">
-                           {categoryLabels[notification.category] || notification.category}
+                           {categoryLabels[upperCategory] || categoryLabels[notification.category] || notification.category}
                          </Badge>
                          <Badge className={config.color}>
                            {config.label}
@@ -422,11 +473,12 @@ export const FactoryAlertsCenter = () => {
                            <Button
                              variant="ghost"
                              size="icon"
-                             className="h-5 w-5 opacity-50 hover:opacity-100"
+                             className="h-11 w-11 opacity-60 hover:opacity-100"
                              onClick={(e) => { e.stopPropagation(); onMute(notification.id); }}
                              title={t('alerts.mute', { defaultValue: 'Masquer' })}
+                             aria-label={t('alerts.mute', { defaultValue: 'Masquer' })}
                            >
-                             <BellOff className="h-3 w-3" />
+                             <BellOff className="h-4 w-4" />
                            </Button>
                          </div>
                        </div>
@@ -455,6 +507,7 @@ export const FactoryAlertsCenter = () => {
    getLocale: () => Locale;
  }) => {
    const { t } = useTranslation();
+   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
 
    if (isLoading) {
      return <div className="text-center py-8 text-muted-foreground">{t('common.loading')}</div>;
@@ -471,50 +524,122 @@ export const FactoryAlertsCenter = () => {
    }
 
    return (
-     <ScrollArea className="h-[500px] pe-4">
-       <div className="space-y-2">
-         {logs.map((log) => {
-           const Icon = alertTypeIcons[log.entity_type] || Clock;
+     <>
+       <ScrollArea className="h-[500px] pe-4">
+         <div className="space-y-2">
+           {logs.map((log) => {
+             const Icon = alertTypeIcons[log.entity_type] || Clock;
 
-           return (
-             <Card key={log.id} className="hover:shadow-sm transition-shadow">
-               <CardContent className="p-4">
-                 <div className="flex items-start gap-3">
-                   <div className="p-2 rounded-full bg-muted">
-                     <Icon className="h-4 w-4 text-muted-foreground" />
-                   </div>
-                   <div className="flex-1 min-w-0">
-                     <div className="flex items-center gap-2 flex-wrap">
-                       <span className="font-semibold">{log.action_label || actionLabels[log.action] || log.action}</span>
-                       <Badge variant="outline" className="text-xs">
-                         {log.entity_type}
-                       </Badge>
+             return (
+               <Card key={log.id} className="hover:shadow-sm transition-shadow">
+                 <CardContent className="p-4">
+                   <div className="flex items-start gap-3">
+                     <div className="p-2 rounded-full bg-muted">
+                       <Icon className="h-4 w-4 text-muted-foreground" />
                      </div>
-                     {log.changed_fields && log.changed_fields.length > 0 && (
-                       <p className="text-sm text-muted-foreground mt-1">
-                         {t('alerts.changedFields')}: {log.changed_fields.join(', ')}
-                       </p>
-                     )}
-                     <div className="flex items-center justify-between mt-2 text-xs text-muted-foreground">
-                       <span>{t('common.by')}: {log.performed_by}</span>
-                       <span>{format(new Date(log.performed_at), 'dd/MM/yyyy HH:mm:ss', { locale: getLocale() })}</span>
+                     <div className="flex-1 min-w-0">
+                       <div className="flex items-center gap-2 flex-wrap">
+                         <span className="font-semibold">{log.action_label || actionLabels[log.action] || log.action}</span>
+                         <Badge variant="outline" className="text-xs">
+                           {log.entity_type}
+                         </Badge>
+                       </div>
+                       {log.changed_fields && log.changed_fields.length > 0 && (
+                         <p className="text-sm text-muted-foreground mt-1">
+                           {t('alerts.changedFields')}: {log.changed_fields.join(', ')}
+                         </p>
+                       )}
+                       <div className="flex items-center justify-between mt-2 text-xs text-muted-foreground">
+                         <span>{t('common.by')}: {log.performed_by}</span>
+                         <span>{format(new Date(log.performed_at), 'dd/MM/yyyy HH:mm:ss', { locale: getLocale() })}</span>
+                       </div>
                      </div>
+                     <Button
+                       type="button"
+                       variant="ghost"
+                       size="icon"
+                       className="h-11 w-11 flex-shrink-0"
+                       onClick={() => setSelectedLog(log)}
+                       aria-label={t('alerts.viewDetails', { defaultValue: 'Voir le détail' })}
+                     >
+                       <Eye className="h-4 w-4" />
+                     </Button>
                    </div>
-                   <Button variant="ghost" size="icon" className="flex-shrink-0">
-                     <Eye className="h-4 w-4" />
-                   </Button>
+                 </CardContent>
+               </Card>
+             );
+           })}
+         </div>
+       </ScrollArea>
+
+       <Dialog open={selectedLog !== null} onOpenChange={(open) => !open && setSelectedLog(null)}>
+         <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+           <DialogHeader>
+             <DialogTitle>
+               {selectedLog ? (selectedLog.action_label || actionLabels[selectedLog.action] || selectedLog.action) : ''}
+             </DialogTitle>
+             <DialogDescription>
+               {selectedLog ? `${selectedLog.entity_type} · ${selectedLog.entity_id}` : ''}
+             </DialogDescription>
+           </DialogHeader>
+           {selectedLog && (
+             <div className="space-y-3 text-sm">
+               <div className="grid grid-cols-2 gap-2 rounded-lg border bg-muted/30 p-3 text-xs">
+                 <div>
+                   <span className="text-muted-foreground block">Acteur</span>
+                   <span className="font-medium">{selectedLog.performed_by}</span>
                  </div>
-               </CardContent>
-             </Card>
-           );
-         })}
-       </div>
-     </ScrollArea>
+                 <div>
+                   <span className="text-muted-foreground block">Horodatage</span>
+                   <span className="font-medium">
+                     {format(new Date(selectedLog.performed_at), 'dd/MM/yyyy HH:mm:ss', { locale: getLocale() })}
+                   </span>
+                 </div>
+               </div>
+               {selectedLog.changed_fields && selectedLog.changed_fields.length > 0 && (
+                 <div>
+                   <p className="text-xs font-medium text-muted-foreground mb-1">{t('alerts.changedFields')}</p>
+                   <div className="flex flex-wrap gap-1.5">
+                     {selectedLog.changed_fields.map((f) => (
+                       <Badge key={f} variant="secondary" className="text-xs">{f}</Badge>
+                     ))}
+                   </div>
+                 </div>
+               )}
+               {selectedLog.old_state && Object.keys(selectedLog.old_state).length > 0 && (
+                 <div>
+                   <p className="text-xs font-medium text-muted-foreground mb-1">État précédent</p>
+                   <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 text-xs">
+                     {JSON.stringify(selectedLog.old_state, null, 2)}
+                   </pre>
+                 </div>
+               )}
+               {selectedLog.new_state && Object.keys(selectedLog.new_state).length > 0 && (
+                 <div>
+                   <p className="text-xs font-medium text-muted-foreground mb-1">Nouvel état</p>
+                   <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 text-xs">
+                     {JSON.stringify(selectedLog.new_state, null, 2)}
+                   </pre>
+                 </div>
+               )}
+               {selectedLog.metadata && Object.keys(selectedLog.metadata).length > 0 && (
+                 <div>
+                   <p className="text-xs font-medium text-muted-foreground mb-1">Métadonnées</p>
+                   <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 text-xs">
+                     {JSON.stringify(selectedLog.metadata, null, 2)}
+                   </pre>
+                 </div>
+               )}
+             </div>
+           )}
+         </DialogContent>
+       </Dialog>
+     </>
    );
  };
 
  // Reception Alerts Panel Component
-const ReceptionAlertsPanel = ({ alerts, getLocale }: { alerts: ReceptionAlert[]; getLocale: () => Locale }) => {
+const ReceptionAlertsPanel = ({ alerts, getLocale, actorName }: { alerts: ReceptionAlert[]; getLocale: () => Locale; actorName: string }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const acknowledgeAlert = useAcknowledgeReceptionAlert();
@@ -581,20 +706,22 @@ const ReceptionAlertsPanel = ({ alerts, getLocale }: { alerts: ReceptionAlert[];
                      </p>
                    </div>
                    {alert.status === 'ACTIVE' && (
-                     <div className="flex gap-1">
+                     <div className="flex flex-wrap gap-2">
                        <Button
                          variant="outline"
                          size="sm"
-                         onClick={() => handleAcknowledge(alert.id, t('production.operator'))}
+                         className="min-h-11 px-3"
+                         onClick={() => handleAcknowledge(alert.id, actorName)}
                        >
-                         <Eye className="h-3 w-3 me-1" />
+                         <Eye className="h-4 w-4 me-1.5" />
                          {t('alerts.acknowledge')}
                        </Button>
                        <Button
                          size="sm"
-                         onClick={() => handleResolve(alert.id, t('production.operator'))}
+                         className="min-h-11 px-3"
+                         onClick={() => handleResolve(alert.id, actorName)}
                        >
-                         <CheckCircle className="h-3 w-3 me-1" />
+                         <CheckCircle className="h-4 w-4 me-1.5" />
                          {t('alerts.resolve')}
                        </Button>
                      </div>

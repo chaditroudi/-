@@ -58,7 +58,13 @@
     "readyLots_other": "{{count}} lots libérés prêts à nettoyer",
     "quantity": "Quantité",
     "balanceOk": "Bilan juste : entrée = sortie + déchets.",
-    "balanceGap": "Écart de bilan : {{gap}} kg (entrée − sortie − déchets). Le serveur refuse un bilan faux."
+    "balanceGap": "Écart de bilan : {{gap}} kg (entrée − sortie − déchets). Le serveur refuse un bilan faux.",
+    "outputExceedsInput": "Le poids de sortie ne peut pas dépasser le poids d’entrée.",
+    "negativeWeightError": "Saisissez des poids strictement positifs (déchets ≥ 0).",
+    "availableLotWeight": "Lot source : {{qty}} kg disponibles",
+    "fullLot": "100 % ({{qty}} kg)",
+    "halfLot": "50 % ({{qty}} kg)",
+    "autoWasteHint": "Calculé automatiquement : entrée − sortie"
   },
   "common": {
     "loading": "Chargement...",
@@ -1041,6 +1047,65 @@
       "cold": "Chambre froide",
       "frozen": "Congélateur",
       "controlled": "Atmosphère contrôlée"
+    },
+    "moveLot": "Déplacer un lot",
+    "lotsWhat": "les lots en stock",
+    "unplacedLots_one": "{{count}} lot libéré sans zone",
+    "unplacedLots_other": "{{count}} lots libérés sans zone",
+    "unplacedHint": "Ces lots ont passé le QC mais ne sont pas encore affectés à un emplacement de stockage.",
+    "assignLots": "Affecter les lots",
+    "rawOverdue_one": "{{count}} réception en stockage brut depuis plus de 48h",
+    "rawOverdue_other": "{{count}} réceptions en stockage brut depuis plus de 48h",
+    "rawOverdueHint": "Affecter à fumigation dès que possible (règle RG-S10)",
+    "dlcAlert_one": "{{count}} alerte DLC :",
+    "dlcAlert_other": "{{count}} alertes DLC :",
+    "moreAlerts": "+{{count}} autres",
+    "tabs": {
+      "lotsToStore": "Lots à ranger",
+      "movements": "Mouvements",
+      "zones": "Zones",
+      "dashboard": "Vue d'ensemble",
+      "lotsInStock": "Lots en stock",
+      "zonesAndLocations": "Zones & emplacements",
+      "conditions": "Conditions",
+      "manage": "Gestion"
+    },
+    "lotsTab": {
+      "searchPlaceholder": "Rechercher un lot, variété, zone…",
+      "filterAll": "Tous",
+      "filterAvailable": "Disponibles",
+      "filterQuarantine": "En quarantaine",
+      "filterRejected": "Rejetés",
+      "filterUnassigned": "Non affectés",
+      "count_one": "{{count}} lot",
+      "count_other": "{{count}} lots",
+      "filterSuffix": " · filtre : {{label}}",
+      "loading": "Chargement des lots…",
+      "empty": "Aucun lot correspondant",
+      "traceTitle": "Voir la traçabilité du lot",
+      "cols": {
+        "internalLot": "Lot interne",
+        "supplierLot": "Lot fournisseur",
+        "variety": "Variété",
+        "qty": "Qté",
+        "zone": "Zone stockage",
+        "status": "Statut",
+        "entryDate": "Date entrée"
+      },
+      "actions": {
+        "move": "Déplacer",
+        "assign": "Affecter",
+        "isolate": "Isoler"
+      },
+      "statusShort": {
+        "STOCK_LIBERE": "Libéré",
+        "EN_QUARANTAINE": "Quarantaine",
+        "STOCK_REJETE": "Rejeté",
+        "NON_STOCKE": "Non affecté"
+      },
+      "pageRange": "{{from}} à {{to}} sur {{total}}",
+      "prev": "Précédents",
+      "next": "Suivants"
     }
   },
   "audit": {
@@ -1428,6 +1493,7 @@
   "receptionList": {
     "title": "Réception",
     "subtitle": "Livraisons du jour, saisies en cours et contrôle qualité.",
+    "subtitleQc": "Lots reçus à inspecter et décisions enregistrées.",
     "loadError": "Impossible de charger les réceptions. Vérifiez la connexion puis réessayez.",
     "loading": "Chargement…",
     "head": {
@@ -1491,6 +1557,10 @@
       "registryShort": "Historique",
       "qc": "Contrôle QC",
       "qcShort": "QC",
+      "qcInspect": "À contrôler",
+      "qcInspectShort": "À contrôler",
+      "qcDone": "Terminés",
+      "qcDoneShort": "Terminés",
       "bra": "Bons BRA",
       "braShort": "BRA",
       "alerts": "Alertes",
@@ -2263,6 +2333,11 @@
     }
   },
   "hubs": {
+    "trackLot": "Suivre un lot",
+    "trackBtn": "Suivre",
+    "lotPlaceholder": "N° lot",
+    "lotsInProgress": "{{count}} en cours",
+    "lotsBroken": "{{count}} cassé",
     "today": "Aujourd'hui",
     "filiere": "Filière",
     "bureau": "Bureau",
@@ -2312,5 +2387,23 @@
     "refresh": "Actualiser les données",
     "auditLog": "Journal d'audit",
     "otherDevices": "Vos autres appareils seront déconnectés."
+  },
+  "dataState": {
+    "loading": "Chargement : {{what}}…",
+    "retry": "Réessayer",
+    "sessionTitle": "Session expirée",
+    "sessionDetail": "Reconnectez-vous pour poursuivre votre travail.",
+    "notFoundTitle": "Élément introuvable",
+    "notFoundDetail": "Le serveur ne trouve pas {{what}}. Vérifiez le lien ou revenez à la liste.",
+    "restrictedTitle": "Accès réservé",
+    "restrictedDetail": "Votre rôle ne couvre pas {{what}}. Votre responsable peut demander cet accès.",
+    "offlineTitle": "Hors ligne",
+    "offlineDetail": "Connexion indisponible. Impossible d'afficher {{what}} : réessayez une fois reconnecté.",
+    "errorTitle": "Données indisponibles",
+    "errorDetail": "Le serveur n'a pas pu fournir {{what}}. Ce n'est pas une liste vide.",
+    "emptyDefault": "Aucun résultat pour {{what}}.",
+    "staleOnlineTitle": "Mise à jour impossible",
+    "staleDetail": "Données de {{time}}, peut-être dépassées.",
+    "staleDetailNoDate": "Ces données sont peut-être dépassées."
   }
 }

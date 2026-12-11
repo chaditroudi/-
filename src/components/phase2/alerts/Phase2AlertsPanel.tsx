@@ -97,7 +97,7 @@ export function Phase2AlertsPanel() {
 
   const summaryTitle =
     kpis.urgence > 0
-      ? `${kpis.urgence} urgence${kpis.urgence > 1 ? 's' : ''} a traiter maintenant`
+      ? `${kpis.urgence} urgence${kpis.urgence > 1 ? 's' : ''} à traiter maintenant`
       : kpis.critique > 0
         ? `${kpis.critique} alerte${kpis.critique > 1 ? 's' : ''} critique${kpis.critique > 1 ? 's' : ''} en attente`
         : kpis.total > 0
@@ -106,8 +106,8 @@ export function Phase2AlertsPanel() {
 
   const summaryBody =
     kpis.total > 0
-      ? 'Traitez les urgences et les critiques en premier, puis acquittez les alertes resolues.'
-      : 'La ligne Phase 2 est actuellement stable. Les nouvelles alertes apparaitront ici automatiquement.';
+      ? 'Traitez les urgences et les critiques en premier, puis acquittez les alertes résolues.'
+      : 'La ligne Phase 2 est actuellement stable. Les nouvelles alertes apparaîtront ici automatiquement.';
 
   const moduleCounts = useMemo(() => {
     const counts = new Map<ModuleFilter, number>();
@@ -151,7 +151,7 @@ export function Phase2AlertsPanel() {
             <Button
               size="sm"
               variant="outline"
-              className="h-9 shrink-0 rounded-lg border-border/80 bg-card"
+              className="min-h-11 shrink-0 rounded-lg border-border/80 bg-card px-3"
               onClick={() => acknowledgeAll.mutate()}
               disabled={acknowledgeAll.isPending}
             >
@@ -179,7 +179,7 @@ export function Phase2AlertsPanel() {
           value={kpis.urgence}
           icon={ShieldAlert}
           tone={kpis.urgence > 0 ? 'danger' : 'muted'}
-          helper="Action immediate"
+          helper="Action immédiate"
         />
         <AlertKpiCard
           label="Critique"
@@ -193,10 +193,10 @@ export function Phase2AlertsPanel() {
           value={kpis.important}
           icon={AlertTriangle}
           tone={kpis.important > 0 ? 'warning' : 'muted'}
-          helper="A traiter au plus vite"
+          helper="À traiter au plus vite"
         />
         <AlertKpiCard
-          label="Preventif"
+          label="Préventif"
           value={kpis.preventif}
           icon={Bell}
           tone={kpis.preventif > 0 ? 'neutral' : 'muted'}
@@ -210,7 +210,7 @@ export function Phase2AlertsPanel() {
             <div>
               <CardTitle className="text-base font-semibold">Flux d'alertes</CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">
-                Les alertes sont triees par severite puis par heure de creation.
+                Les alertes sont triées par sévérité puis par heure de création.
               </p>
             </div>
 
@@ -225,7 +225,7 @@ export function Phase2AlertsPanel() {
                     type="button"
                     onClick={() => setModuleFilter(module)}
                     className={cn(
-                      'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                      'inline-flex min-h-11 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors',
                       isActive
                         ? 'border-primary bg-primary text-primary-foreground'
                         : 'border-border bg-background text-muted-foreground hover:bg-muted',
@@ -296,17 +296,17 @@ export function Phase2AlertsPanel() {
                 <PanelState
                   icon={Loader2}
                   title="Chargement de l'historique"
-                  description="Recuperation des alertes acquittees."
+                  description="Récupération des alertes acquittées."
                   spinning
                 />
               ) : filteredAcknowledged.length === 0 ? (
                 <PanelState
                   icon={BellOff}
-                  title="Aucune alerte acquittee"
+                  title="Aucune alerte acquittée"
                   description={
                     moduleFilter !== 'Tous'
-                      ? `Aucune alerte acquittee pour ${moduleFilter}.`
-                      : 'L historique des alertes acquittees apparaitra ici.'
+                      ? `Aucune alerte acquittée pour ${moduleFilter}.`
+                      : "L'historique des alertes acquittées apparaîtra ici."
                   }
                 />
               ) : (
@@ -458,11 +458,11 @@ function AlertRow({
                     : 'bg-muted text-muted-foreground',
                 )}
               >
-                SLA {sla.label} {sla.overdue ? 'depasse' : 'restant'}
+                SLA {sla.label} {sla.overdue ? 'dépassé' : 'restant'}
               </span>
             ) : (
               <span className="inline-flex items-center rounded-full bg-muted px-2 py-1 font-medium text-muted-foreground">
-                Acquittee
+                Acquittée
               </span>
             )}
           </div>
@@ -473,7 +473,7 @@ function AlertRow({
         <Button
           size="sm"
           variant="outline"
-          className="h-9 shrink-0 rounded-lg border-border/80 bg-card md:min-w-[112px]"
+          className="min-h-11 shrink-0 rounded-lg border-border/80 bg-card px-3 md:min-w-[112px]"
           onClick={onAck}
           disabled={isAcking}
         >

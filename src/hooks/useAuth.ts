@@ -165,6 +165,9 @@ export function useAuth() {
   }, [applySessionState]);
 
   const signIn = async (email: string, password: string) => {
+    try {
+      sessionStorage.removeItem('dhh_explicit_signout');
+    } catch { /* ignore */ }
     const { data, error } = await mongodb.auth.signInWithPassword({
       email,
       password
@@ -175,6 +178,10 @@ export function useAuth() {
   };
 
   const signOut = async () => {
+    try {
+      sessionStorage.setItem('dhh_explicit_signout', '1');
+      sessionStorage.removeItem('rdv2-subtab');
+    } catch { /* ignore */ }
     const { error } = await mongodb.auth.signOut();
     if (error) throw error;
   };

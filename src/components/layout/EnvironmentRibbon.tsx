@@ -20,7 +20,7 @@ export const EnvironmentRibbon = () => {
   return (
     <div
       role="status"
-      className="pointer-events-none above-dock fixed end-3 z-[46] mb-1.5 w-max max-w-[calc(100vw-1.5rem)] truncate rounded-full border border-warning/30 bg-warning/95 px-2.5 py-0.5 text-[11px] font-medium text-warning-foreground shadow-sm"
+      className="pointer-events-none above-dock fixed end-3 z-[46] mb-10 w-max max-w-[calc(100vw-1.5rem)] truncate rounded-full border border-warning/30 bg-warning/95 px-2.5 py-0.5 text-[11px] font-medium text-warning-foreground shadow-sm"
     >
       {label}
     </div>

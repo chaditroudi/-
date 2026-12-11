@@ -212,6 +212,8 @@ export function PackagingOrderDialog({ open, onOpenChange, order, currentUser = 
                     <Label className="text-xs">Unités produites</Label>
                     <Input
                       type="number"
+                      inputMode="numeric"
+                      className="h-12 text-lg tabular-nums"
                       value={progressForm.produced_units}
                       onChange={(e) => setProgressForm((p) => ({ ...p, produced_units: Number(e.target.value) }))}
                       min={0}
@@ -221,6 +223,8 @@ export function PackagingOrderDialog({ open, onOpenChange, order, currentUser = 
                     <Label className="text-xs">Unités rejetées</Label>
                     <Input
                       type="number"
+                      inputMode="numeric"
+                      className="h-12 text-lg tabular-nums"
                       value={progressForm.rejected_units}
                       onChange={(e) => setProgressForm((p) => ({ ...p, rejected_units: Number(e.target.value) }))}
                       min={0}
@@ -230,6 +234,8 @@ export function PackagingOrderDialog({ open, onOpenChange, order, currentUser = 
                     <Label className="text-xs">Contrôle pondéral total</Label>
                     <Input
                       type="number"
+                      inputMode="numeric"
+                      className="h-12 text-lg tabular-nums"
                       value={progressForm.checkweigher_count}
                       onChange={(e) => setProgressForm((p) => ({ ...p, checkweigher_count: Number(e.target.value) }))}
                       min={0}
@@ -239,6 +245,8 @@ export function PackagingOrderDialog({ open, onOpenChange, order, currentUser = 
                     <Label className="text-xs">Échecs pondéral</Label>
                     <Input
                       type="number"
+                      inputMode="numeric"
+                      className="h-12 text-lg tabular-nums"
                       value={progressForm.checkweigher_failures}
                       onChange={(e) => setProgressForm((p) => ({ ...p, checkweigher_failures: Number(e.target.value) }))}
                       min={0}
@@ -248,19 +256,21 @@ export function PackagingOrderDialog({ open, onOpenChange, order, currentUser = 
                     <Label className="text-xs">Détections métal</Label>
                     <Input
                       type="number"
+                      inputMode="numeric"
                       value={progressForm.metal_detector_failures}
                       onChange={(e) => setProgressForm((p) => ({ ...p, metal_detector_failures: Number(e.target.value) }))}
                       min={0}
-                      className={progressForm.metal_detector_failures > 0 ? 'border-red-400' : ''}
+                      className={`h-12 text-lg tabular-nums ${progressForm.metal_detector_failures > 0 ? 'border-red-400' : ''}`}
                     />
                   </div>
                 </div>
                 <Button
-                  size="sm"
+                  size="lg"
+                  className="w-full sm:w-auto min-h-12"
                   onClick={() => updateProgress.mutate({ id: order.id, order_number: order.order_number, target_units: order.target_units, ...progressForm })}
                   disabled={!canWrite(roles, 'packagingProgress') || (updateProgress.isPending)}
                 >
-                  {updateProgress.isPending && <Loader2 className="h-3 w-3 me-1.5 animate-spin" />}
+                  {updateProgress.isPending && <Loader2 className="h-4 w-4 me-1.5 animate-spin" />}
                   Enregistrer avancement
                 </Button>
               </div>
@@ -375,22 +385,23 @@ export function PackagingOrderDialog({ open, onOpenChange, order, currentUser = 
             <div className="flex gap-2 flex-wrap pt-2 border-t">
               {order.status === 'PLANIFIE' && (
                 <Button
-                  size="sm"
-                  className="bg-green-600 hover:bg-green-700 text-white"
+                  size="xl"
+                  className="w-full sm:w-auto bg-green-600 hover:bg-green-700 text-white"
                   onClick={() => {
                     const lbl = allLabels.find((l) => l.id === order.label_template_id);
                     startOrder.mutate({ id: order.id, label_status: lbl?.status ?? 'BROUILLON' });
                   }}
                   disabled={!canWrite(roles, 'packagingStart') || (startOrder.isPending)}
                 >
-                  {startOrder.isPending ? <Loader2 className="h-4 w-4 me-1.5 animate-spin" /> : <Play className="h-4 w-4 me-1.5" />}
+                  {startOrder.isPending ? <Loader2 className="h-5 w-5 me-1.5 animate-spin" /> : <Play className="h-5 w-5 me-1.5" />}
                   Démarrer
                 </Button>
               )}
               {(order.status === 'EN_COURS' || order.status === 'PAUSE') && (
                 <Button
-                  size="sm"
+                  size="lg"
                   variant="outline"
+                  className="min-h-12"
                   onClick={() => pauseResume.mutate({ id: order.id, currentStatus: order.status })}
                   disabled={!canWrite(roles, 'packagingToggle') || (pauseResume.isPending)}
                 >
@@ -405,17 +416,18 @@ export function PackagingOrderDialog({ open, onOpenChange, order, currentUser = 
                     <Label className="text-xs">Déchets (kg)</Label>
                     <Input
                       type="number"
+                      inputMode="decimal"
                       min={0}
                       step="0.1"
-                      className="h-9 w-28"
+                      className="h-12 w-32 text-lg tabular-nums"
                       value={wasteKg}
                       onChange={(e) => setWasteKg(e.target.value)}
                       placeholder="0"
                     />
                   </div>
                   <Button
-                    size="sm"
-                    className="bg-slate-700 hover:bg-slate-800 text-white"
+                    size="lg"
+                    className="min-h-12 bg-slate-700 hover:bg-slate-800 text-white"
                     onClick={() => closeOrder.mutate({
                       id: order.id,
                       started_at: order.started_at!,

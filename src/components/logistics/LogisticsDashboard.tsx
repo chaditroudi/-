@@ -386,7 +386,7 @@ const CreateShipmentDialog = ({ open, onOpenChange }: CreateShipmentDialogProps)
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>Nouvelle expédition</DialogTitle>
-          <DialogDescription>Creation du dossier logistique et export.</DialogDescription>
+          <DialogDescription>Création du dossier logistique et export.</DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4">
@@ -585,7 +585,7 @@ const ShipmentDetailDialog = ({
             {shipment.shipment_number}
           </DialogTitle>
           <DialogDescription>
-            Preparation expédition, documentation export et verification de traçabilité.
+            Préparation expédition, documentation export et vérification de traçabilité.
           </DialogDescription>
         </DialogHeader>
 
@@ -713,7 +713,7 @@ const ShipmentDetailDialog = ({
                               Disponible: {Number(suggestion.available_qty).toLocaleString('fr-FR')} {selectedProduct?.unit || 'kg'}
                             </div>
                             <div className="text-xs text-muted-foreground">
-                              Regle: {suggestion.rotation_rule} · Date tri: {formatDateOnly(suggestion.sort_date)}
+                              Règle: {suggestion.rotation_rule} · Date tri: {formatDateOnly(suggestion.sort_date)}
                             </div>
                             <Button
                               size="sm"

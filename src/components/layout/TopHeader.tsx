@@ -53,14 +53,14 @@ export const TopHeader = ({
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary p-1.5 shadow-sm">
             <BrandLogo className="h-full w-full" imgClassName="h-full w-full rounded-lg object-contain" alt={companyName} />
           </span>
-          <div className="hidden min-w-0 max-w-[13rem] sm:block">
+          <div className="hidden min-w-0 max-w-[10.5rem] sm:block 2xl:max-w-[13rem]">
             <p className="truncate font-display text-base font-semibold leading-tight">{companyName}</p>
             <p className="truncate text-xs text-muted-foreground">{[plantName, station].filter(Boolean).join(" · ") || title}</p>
           </div>
         </div>
 
         {managed && (
-          <nav aria-label={t("hubs.navLabel")} className="ms-1 hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-hide lg:flex">
+          <nav aria-label={t("hubs.navLabel")} className="ms-1 hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto scrollbar-hide lg:flex">
             {hubs!.map((hub) => {
               const active = hub.id === activeHub?.id;
               return (
@@ -71,7 +71,7 @@ export const TopHeader = ({
                   aria-current={active ? "page" : undefined}
                   onClick={() => onOpenHub(hub)}
                   className={cn(
-                    "flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-semibold transition-colors",
+                    "flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] font-semibold transition-colors xl:px-3 xl:text-sm",
                     active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
                   )}
                 >
@@ -90,7 +90,7 @@ export const TopHeader = ({
           type="button"
           onClick={openSearch}
           aria-label={t("header.searchLong")}
-          className="hidden h-11 w-48 shrink-0 items-center gap-2 rounded-full border border-border bg-secondary px-3.5 text-sm text-muted-foreground hover:text-foreground xl:flex 2xl:w-56"
+          className="hidden h-11 w-40 shrink-0 items-center gap-2 rounded-full border border-border bg-secondary px-3 text-sm text-muted-foreground hover:text-foreground xl:flex 2xl:w-56"
         >
           <Search className="h-4 w-4 shrink-0" />
           <span className="flex-1 truncate text-start">{t("header.search")}</span>

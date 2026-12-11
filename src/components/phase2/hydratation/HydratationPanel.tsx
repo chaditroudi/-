@@ -62,17 +62,41 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
     lot_number: '',
     humidity_in: '',
     program_override: '' as HydrationProgram | '',
+    program_override_reason: '',
     operator_name: currentUser,
   });
   const suggestedProg = createForm.humidity_in ? suggestHydrationProgram(Number(createForm.humidity_in)) : null;
+  const resolvedSuggestedProg: HydrationProgram = suggestedProg ?? 'SKIP';
+  const hasActiveOverride =
+    Boolean(createForm.program_override) && createForm.program_override !== resolvedSuggestedProg;
+  const overrideReasonValid = !hasActiveOverride || createForm.program_override_reason.trim().length >= 20;
 
   // Exit humidity form
   const [exitForm, setExitForm] = useState({ h1: '', h2: '', h3: '', inspector: currentUser });
 
   // Close form
   const [closeAction, setCloseAction] = useState<HydrationNonConformityAction>('ACCEPTER');
+  const [closeWeights, setCloseWeights] = useState({
+    weight_in_kg: '',
+    weight_out_kg: '',
+    waste_kg: '0',
+    steam_injected_kg: '',
+  });
+
+  const openCloseDialog = (cycle: HydrationCycle) => {
+    const lotWeight = (cycle.lot_refs ?? []).reduce((sum, ref) => sum + Number(ref.weight_kg ?? 0), 0);
+    setCloseAction('ACCEPTER');
+    setCloseWeights({
+      weight_in_kg: lotWeight > 0 ? String(Math.round(lotWeight * 100) / 100) : '',
+      weight_out_kg: '',
+      waste_kg: '0',
+      steam_injected_kg: cycle.steam_injected_kg != null ? String(cycle.steam_injected_kg) : '',
+    });
+    setClosingCycle(cycle);
+  };
 
   const handleCreate = async () => {
+    if (!overrideReasonValid) return;
     const lotRef: Phase2LotRef = {
       reception_id: selectedLot?.id ?? '',
       lot_number: selectedLot?.reception_number ?? createForm.lot_number,
@@ -85,12 +109,20 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
       lot_refs: [lotRef],
       humidity_in_percent: createForm.humidity_in ? Number(createForm.humidity_in) : null,
       program_override: (createForm.program_override as HydrationProgram) || undefined,
+      program_override_reason: hasActiveOverride ? createForm.program_override_reason.trim() : undefined,
       operator_name: createForm.operator_name,
       created_by: currentUser,
     });
     setShowCreate(false);
     setSelectedLot(null);
-    setCreateForm({ chamber: 'HY-01', lot_number: '', humidity_in: '', program_override: '', operator_name: currentUser });
+    setCreateForm({
+      chamber: 'HY-01',
+      lot_number: '',
+      humidity_in: '',
+      program_override: '',
+      program_override_reason: '',
+      operator_name: currentUser,
+    });
   };
 
   const handleRecordExit = async () => {
@@ -111,6 +143,10 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
       id: closingCycle.id,
       non_conformity_action:
         closingCycle.conformity !== 'VERT' ? closeAction : undefined,
+      weight_in_kg: closeWeights.weight_in_kg ? Number(closeWeights.weight_in_kg) : undefined,
+      weight_out_kg: closeWeights.weight_out_kg ? Number(closeWeights.weight_out_kg) : undefined,
+      waste_kg: closeWeights.waste_kg ? Number(closeWeights.waste_kg) : undefined,
+      steam_injected_kg: closeWeights.steam_injected_kg ? Number(closeWeights.steam_injected_kg) : undefined,
     });
     setClosingCycle(null);
   };
@@ -127,10 +163,10 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
       {/* Active */}
       <Card>
         <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-sm">Cycles actifs ({active.length})</CardTitle>
-            <Button size="sm" onClick={() => setShowCreate(true)}>
-              <Plus className="h-4 w-4 me-1.5" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-base font-semibold">Cycles actifs ({active.length})</CardTitle>
+            <Button size="lg" className="min-h-12 font-semibold" onClick={() => setShowCreate(true)}>
+              <Plus className="h-5 w-5 me-1.5" />
               Nouveau cycle
             </Button>
           </div>
@@ -166,13 +202,13 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
                   </div>
                   <div className="flex gap-2 shrink-0">
                     {c.humidity_out_avg == null && (
-                      <Button size="sm" variant="outline" className="h-9 px-2 text-xs" onClick={() => { setExitCycleId(c.id); setExitForm({ h1: '', h2: '', h3: '', inspector: currentUser }); }}>
-                        <Thermometer className="h-3.5 w-3.5 me-1" />
+                      <Button size="sm" variant="outline" className="min-h-11 px-3 text-sm" onClick={() => { setExitCycleId(c.id); setExitForm({ h1: '', h2: '', h3: '', inspector: currentUser }); }}>
+                        <Thermometer className="h-4 w-4 me-1.5" />
                         Mesures
                       </Button>
                     )}
                     {c.humidity_out_avg != null && (
-                      <Button size="sm" className="h-9 px-2 text-xs" onClick={() => setClosingCycle(c)}>
+                      <Button size="sm" className="min-h-11 px-4 text-sm font-semibold" onClick={() => openCloseDialog(c)}>
                         Clôturer
                       </Button>
                     )}
@@ -209,14 +245,14 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
 
       {/* Create dialog */}
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[92dvh] overflow-y-auto">
           <DialogHeader><DialogTitle>Nouveau cycle hydratation/séchage</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs">Chambre</Label>
                 <Select value={createForm.chamber} onValueChange={(v) => setCreateForm(p => ({ ...p, chamber: v as HydrationChamber }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-11"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="HY-01">HY-01</SelectItem>
                     <SelectItem value="HY-02">HY-02</SelectItem>
@@ -228,17 +264,12 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
                 <Label className="text-xs">Lot à traiter</Label>
                 <LotSelector
                   value={selectedLot?.id ?? null}
-                  onChange={(lot) => {
-                    setSelectedLot(lot);
-                    if (lot?.qc_grade) {
-                      // Could auto-fill humidity from QC data — left for future
-                    }
-                  }}
+                  onChange={(lot) => setSelectedLot(lot)}
                   placeholder="Sélectionner un lot disponible…"
                 />
                 {!selectedLot && (
                   <Input
-                    className="mt-1 text-sm h-10"
+                    className="mt-1 h-11 text-base"
                     value={createForm.lot_number}
                     onChange={(e) => setCreateForm(p => ({ ...p, lot_number: e.target.value }))}
                     placeholder="Ou saisir N° lot manuellement"
@@ -248,37 +279,77 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <Label className="text-xs">Humidité entrée (%)</Label>
-                <Input type="number" step="0.1" value={createForm.humidity_in} onChange={(e) => setCreateForm(p => ({ ...p, humidity_in: e.target.value }))} placeholder="ex: 17.5" />
+                <Label htmlFor="hyd-humidity-in" className="text-xs">Humidité entrée (%)</Label>
+                <Input
+                  id="hyd-humidity-in"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.1"
+                  className="h-11 text-lg font-semibold tabular-nums"
+                  value={createForm.humidity_in}
+                  onChange={(e) => setCreateForm(p => ({ ...p, humidity_in: e.target.value }))}
+                  placeholder="ex: 17.5"
+                />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Programme suggéré</Label>
-                <div className="h-10 flex items-center px-3 border rounded-md bg-muted/40 text-sm">
+                <div className="h-11 flex items-center px-3 border rounded-md bg-muted/40 text-sm font-medium">
                   {suggestedProg ? HYDRATION_PROGRAM_CONFIG[suggestedProg].label.split(' — ')[0] : '—'}
                 </div>
               </div>
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Dérogation programme (optionnel)</Label>
-              <Select value={createForm.program_override} onValueChange={(v) => setCreateForm(p => ({ ...p, program_override: v as HydrationProgram }))}>
-                <SelectTrigger><SelectValue placeholder="Utiliser le programme suggéré" /></SelectTrigger>
+              <Select
+                value={createForm.program_override || '__SUGGESTED__'}
+                onValueChange={(v) =>
+                  setCreateForm((p) => ({
+                    ...p,
+                    program_override: v === '__SUGGESTED__' ? '' : (v as HydrationProgram),
+                  }))
+                }
+              >
+                <SelectTrigger className="h-11"><SelectValue placeholder="Utiliser le programme suggéré" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">Utiliser le programme suggéré</SelectItem>
+                  <SelectItem value="__SUGGESTED__">Utiliser le programme suggéré</SelectItem>
                   {(Object.entries(HYDRATION_PROGRAM_CONFIG) as [HydrationProgram, typeof HYDRATION_PROGRAM_CONFIG['SKIP']][]).map(([k, cfg]) => (
                     <SelectItem key={k} value={k}>{cfg.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
+            {hasActiveOverride && (
+              <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50/70 p-3">
+                <div className="flex items-center justify-between text-xs">
+                  <Label htmlFor="hyd-override-reason" className="font-semibold text-amber-900">
+                    Motif de dérogation obligatoire * (min. 20 car.)
+                  </Label>
+                  <span className={createForm.program_override_reason.trim().length >= 20 ? 'text-emerald-700 font-semibold' : 'text-amber-800'}>
+                    {createForm.program_override_reason.trim().length}/20
+                  </span>
+                </div>
+                <Input
+                  id="hyd-override-reason"
+                  className="h-11 bg-background"
+                  value={createForm.program_override_reason}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, program_override_reason: e.target.value }))}
+                  placeholder="Expliquer la raison technique de cette dérogation…"
+                />
+              </div>
+            )}
             {suggestedProg && (
               <div className="bg-muted/40 rounded p-2 text-xs text-muted-foreground">
-                {HYDRATION_PROGRAM_CONFIG[createForm.program_override as HydrationProgram || suggestedProg].params}
+                {HYDRATION_PROGRAM_CONFIG[(createForm.program_override as HydrationProgram) || suggestedProg].params}
               </div>
             )}
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setShowCreate(false)}>Annuler</Button>
-            <Button onClick={handleCreate} disabled={createCycle.isPending || (!selectedLot && !createForm.lot_number)}>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" className="min-h-11" onClick={() => setShowCreate(false)}>Annuler</Button>
+            <Button
+              className="min-h-12 font-semibold"
+              onClick={handleCreate}
+              disabled={createCycle.isPending || (!selectedLot && !createForm.lot_number) || !overrideReasonValid}
+            >
               {createCycle.isPending && <Loader2 className="h-4 w-4 me-2 animate-spin" />}
               Démarrer
             </Button>
@@ -294,8 +365,17 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
             <div className="grid grid-cols-3 gap-3">
               {(['h1', 'h2', 'h3'] as const).map((k, i) => (
                 <div key={k} className="space-y-1">
-                  <Label className="text-xs">Lecture {i + 1} (%)</Label>
-                  <Input type="number" step="0.1" value={exitForm[k]} onChange={(e) => setExitForm(p => ({ ...p, [k]: e.target.value }))} placeholder="ex: 22.4" />
+                  <Label htmlFor={`hyd-exit-${k}`} className="text-xs">Lecture {i + 1} (%)</Label>
+                  <Input
+                    id={`hyd-exit-${k}`}
+                    type="number"
+                    inputMode="decimal"
+                    step="0.1"
+                    className="h-12 text-xl font-semibold tabular-nums"
+                    value={exitForm[k]}
+                    onChange={(e) => setExitForm(p => ({ ...p, [k]: e.target.value }))}
+                    placeholder="22.4"
+                  />
                 </div>
               ))}
             </div>
@@ -310,12 +390,12 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
             )}
             <div className="space-y-1">
               <Label className="text-xs">Inspecteur</Label>
-              <Input value={exitForm.inspector} onChange={(e) => setExitForm(p => ({ ...p, inspector: e.target.value }))} />
+              <Input className="h-11" value={exitForm.inspector} onChange={(e) => setExitForm(p => ({ ...p, inspector: e.target.value }))} />
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setExitCycleId(null)}>Annuler</Button>
-            <Button onClick={handleRecordExit} disabled={recordExit.isPending || !exitForm.h1 || !exitForm.h2 || !exitForm.h3}>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" className="min-h-11" onClick={() => setExitCycleId(null)}>Annuler</Button>
+            <Button className="min-h-12 font-semibold" onClick={handleRecordExit} disabled={recordExit.isPending || !exitForm.h1 || !exitForm.h2 || !exitForm.h3}>
               {recordExit.isPending && <Loader2 className="h-4 w-4 me-2 animate-spin" />}
               Enregistrer
             </Button>
@@ -325,11 +405,11 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
 
       {/* Close dialog */}
       <Dialog open={!!closingCycle} onOpenChange={(v) => { if (!v) setClosingCycle(null); }}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader><DialogTitle>Clôturer cycle</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-md max-h-[92dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Clôturer cycle {closingCycle?.cycle_number}</DialogTitle></DialogHeader>
           {closingCycle && (
             <div className="space-y-3">
-              <div className="bg-muted/40 rounded p-3 text-sm">
+              <div className="bg-muted/40 rounded-lg p-3 text-sm">
                 <div>Humidité sortie: <strong>{closingCycle.humidity_out_avg}%</strong></div>
                 <div className={CONFORMITY_STYLE[closingCycle.conformity ?? 'VERT']}>
                   Conformité: {closingCycle.conformity === 'VERT' ? 'Conforme ✓' : closingCycle.conformity === 'JAUNE' ? 'Attention' : 'Non conforme ✗'}
@@ -339,20 +419,77 @@ export function HydratationPanel({ currentUser = 'Utilisateur' }: { currentUser?
                 <div className="space-y-1">
                   <Label className="text-xs">Action non-conformité</Label>
                   <Select value={closeAction} onValueChange={(v) => setCloseAction(v as HydrationNonConformityAction)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="h-11"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {closingCycle.additional_cycle_count === 0 && <SelectItem value="REFAIRE">Refaire un cycle (1× max)</SelectItem>}
+                      {closingCycle.additional_cycle_count === 0 && <SelectItem value="REFAIRE">Refaire un cycle (1× max — marquera ce cycle à reprendre)</SelectItem>}
                       <SelectItem value="ACCEPTER">Accepter en dérogation</SelectItem>
                       <SelectItem value="REJETER">Rejeter le lot</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
               )}
+              <div className="grid grid-cols-2 gap-3 border-t pt-3">
+                <div className="space-y-1">
+                  <Label htmlFor="hyd-close-in" className="text-xs">Poids entrée (kg)</Label>
+                  <Input
+                    id="hyd-close-in"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.1"
+                    className="h-11 tabular-nums"
+                    value={closeWeights.weight_in_kg}
+                    onChange={(e) => setCloseWeights((p) => ({ ...p, weight_in_kg: e.target.value }))}
+                    placeholder="Optionnel"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="hyd-close-out" className="text-xs">Poids sortie (kg)</Label>
+                  <Input
+                    id="hyd-close-out"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.1"
+                    className="h-11 tabular-nums"
+                    value={closeWeights.weight_out_kg}
+                    onChange={(e) => setCloseWeights((p) => ({ ...p, weight_out_kg: e.target.value }))}
+                    placeholder="Optionnel"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="hyd-close-waste" className="text-xs">Pertes / Déchets (kg)</Label>
+                  <Input
+                    id="hyd-close-waste"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.1"
+                    className="h-11 tabular-nums"
+                    value={closeWeights.waste_kg}
+                    onChange={(e) => setCloseWeights((p) => ({ ...p, waste_kg: e.target.value }))}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="hyd-close-steam" className="text-xs">Vapeur injectée (kg)</Label>
+                  <Input
+                    id="hyd-close-steam"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.1"
+                    className="h-11 tabular-nums"
+                    value={closeWeights.steam_injected_kg}
+                    onChange={(e) => setCloseWeights((p) => ({ ...p, steam_injected_kg: e.target.value }))}
+                    placeholder="0"
+                  />
+                </div>
+              </div>
             </div>
           )}
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setClosingCycle(null)}>Annuler</Button>
-            <Button onClick={handleClose} disabled={closeCycle.isPending}>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" className="min-h-11" onClick={() => setClosingCycle(null)}>Annuler</Button>
+            <Button className="min-h-12 font-semibold" onClick={handleClose} disabled={closeCycle.isPending}>
               {closeCycle.isPending && <Loader2 className="h-4 w-4 me-2 animate-spin" />}
               Clôturer
             </Button>

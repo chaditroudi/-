@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFumigationCycles, useFumigationKpis } from '@/hooks/useFumigation';
 import { FumigationCycleDialog } from './FumigationCycleDialog';
@@ -23,14 +23,29 @@ const STATUS_TONE: Record<FumigationCycleStatus, string> = {
   ECHEC: 'border-destructive/40 bg-card text-destructive',
 };
 
-export function FumigationPanel({ currentUser = 'Utilisateur' }: { currentUser?: string }) {
+export function FumigationPanel({
+  currentUser = 'Utilisateur',
+  initialLotNumber,
+  onInitialLotConsumed,
+}: {
+  currentUser?: string;
+  initialLotNumber?: string | null;
+  onInitialLotConsumed?: () => void;
+}) {
   const { t } = useTranslation();
   const { data: cycles = [], isLoading } = useFumigationCycles();
   const { data: kpis } = useFumigationKpis();
   // The open cycle is read from the live list, so each step shows the server's new status at once.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedCycle = cycles.find((c) => c.id === selectedId) ?? null;
-  const [showCreate, setShowCreate] = useState(false);
+  const [showCreate, setShowCreate] = useState(Boolean(initialLotNumber));
+  const [createLotPrefill, setCreateLotPrefill] = useState<string | null>(initialLotNumber ?? null);
+
+  useEffect(() => {
+    if (!initialLotNumber) return;
+    setCreateLotPrefill(initialLotNumber);
+    setShowCreate(true);
+  }, [initialLotNumber]);
 
   const active = cycles.filter((c) => FUMIGATION_STEPS.includes(c.status));
   const recent = cycles.filter((c) => ['TERMINE', 'INTERROMPU', 'ECHEC'].includes(c.status)).slice(0, 10);
@@ -82,7 +97,18 @@ export function FumigationPanel({ currentUser = 'Utilisateur' }: { currentUser?:
         </section>
       )}
 
-      <FumigationCycleDialog open={showCreate} onOpenChange={setShowCreate} currentUser={currentUser} />
+      <FumigationCycleDialog
+        open={showCreate}
+        onOpenChange={(next) => {
+          setShowCreate(next);
+          if (!next) {
+            setCreateLotPrefill(null);
+            onInitialLotConsumed?.();
+          }
+        }}
+        currentUser={currentUser}
+        initialLotNumber={createLotPrefill}
+      />
       <FumigationCycleDialog
         open={!!selectedCycle}
         onOpenChange={(v) => { if (!v) setSelectedId(null); }}

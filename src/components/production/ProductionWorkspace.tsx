@@ -107,6 +107,7 @@ export function ProductionWorkspace({
   const { data: triage = [] } = useTriageSessions(undefined, { enabled: stagesEnabled });
 
   const [orderId, setOrderId] = useState<string | null>(null);
+  const [preselectFumigationLot, setPreselectFumigationLot] = useState<string | null>(null);
   const [lotQuery, setLotQuery] = useState(preSelectedLot ?? '');
   const [traceLot, setTraceLot] = useState(preSelectedLot ?? '');
   const [traceOpen, setTraceOpen] = useState(Boolean(preSelectedLot));
@@ -231,13 +232,19 @@ export function ProductionWorkspace({
         {view === 'pipeline' && (
           <ProductionPipelinePanel
             onLaunchFumigation={(lot) => {
-              setLotQuery(lot.reception_number);
+              setPreselectFumigationLot(lot.reception_number);
               onViewChange('fumigation');
             }}
           />
         )}
         {view === 'done' && <ProductionDone stagesEnabled={stagesEnabled} stageFilter={operatorStage} />}
-        {view === 'fumigation' && <FumigationPanel currentUser={currentUser} />}
+        {view === 'fumigation' && (
+          <FumigationPanel
+            currentUser={currentUser}
+            initialLotNumber={preselectFumigationLot}
+            onInitialLotConsumed={() => setPreselectFumigationLot(null)}
+          />
+        )}
         {view === 'nettoyage' && <NettoyagePanel currentUser={currentUser} />}
         {view === 'hydratation' && <HydratationPanel currentUser={currentUser} />}
         {view === 'triage' && <TriagePanel currentUser={currentUser} />}

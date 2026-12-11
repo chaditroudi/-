@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { DataState } from '@/components/shared/DataState';
 import { toast } from "sonner";
 import {
@@ -40,6 +41,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LotTraceabilityDialog } from "@/components/phase2/LotTraceabilityDialog";
 import { Textarea } from "@/components/ui/textarea";
 import { QrScannerDialog } from "@/components/reception/QrScannerDialog";
+import { useAuthContext } from "@/contexts/AuthContext";
+import { canWrite } from "@/lib/apiAccess";
+import { getShellDensity } from "@/lib/roleAccess";
 import { scanApi } from "@/lib/api/scan";
 import {
   useCreateStorageReading,
@@ -50,6 +54,7 @@ import {
   useModule3StorageLocations,
   useModule3StorageZones,
   useMoveStorageStock,
+  useSuggestStorageLocation,
   useStorageConditionReadings,
   useStorageDlcAlerts,
   useStorageDoorEvents,
@@ -192,28 +197,47 @@ const resolveStorageTab = (value?: string) => {
 };
 
 export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard", focus }: StorageZonesOverviewProps) => {
-  const initialKey = focus || defaultTab;
+  const { t } = useTranslation();
+  const { roles } = useAuthContext();
+  const canManageZones = canManage && canWrite(roles, "storageZoneManage");
+  const canMoveStock = canWrite(roles, "storageStockMove") || canWrite(roles, "storageMove");
+  const allowManualOverride = roles.some((role) =>
+    ["responsable_stock", "directeur_usine", "directeur_general", "administrateur_systeme"].includes(role),
+  );
+  const isFloorStorekeeper = getShellDensity(roles) === "floor" && !canManageZones;
+
+  const initialKey = focus || (defaultTab === "dashboard" && isFloorStorekeeper ? "lots" : defaultTab);
   const [tab, setTab] = useState(() => resolveStorageTab(initialKey));
   const [lotSearch, setLotSearch] = useState("");
   const [lotStatusFilter, setLotStatusFilter] = useState(() => (focus === "quarantine" ? "EN_QUARANTAINE" : "all"));
 
   useEffect(() => {
-    const key = focus || defaultTab;
+    const key = focus || (defaultTab === "dashboard" && isFloorStorekeeper ? "lots" : defaultTab);
     if (key) setTab(resolveStorageTab(key));
     if (focus === "quarantine") setLotStatusFilter("EN_QUARANTAINE");
-  }, [focus, defaultTab]);
+  }, [focus, defaultTab, isFloorStorekeeper]);
   const [lotPage, setLotPage] = useState(0);
   const [traceLot, setTraceLot] = useState("");
   const [selectedZoneId, setSelectedZoneId] = useState("all");
   const [locationSearch, setLocationSearch] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerTarget, setScannerTarget] = useState<"movement" | "assign">("movement");
   const [lotScanToken, setLotScanToken] = useState("");
+  const [assignScanToken, setAssignScanToken] = useState("");
+  const [manualOverrideReason, setManualOverrideReason] = useState("");
 
   // ── Assign lot dialog ─────────────────────────────────────────────────────
-  const [assignLot, setAssignLot] = useState<null | { id: string; lot_internal?: string; variety?: string; quantity?: number; unit?: string; stock_status?: string }>(null);
+  const [assignLot, setAssignLot] = useState<null | { id: string; lot_internal?: string; variety?: string; quantity?: number; unit?: string; stock_status?: string; reception_status?: string }>(null);
   const [assignZone, setAssignZone] = useState("");
   const [assignNotes, setAssignNotes] = useState("");
   const moveLot = useMoveReceptionLotToStorage();
+
+  const openAssignLot = useCallback((lot: NonNullable<typeof assignLot>) => {
+    setAssignLot(lot);
+    setAssignZone("");
+    setAssignNotes("");
+    setAssignScanToken("");
+  }, []);
 
   const handleAssign = useCallback(async () => {
     if (!assignLot || !assignZone) return;
@@ -222,20 +246,22 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
         lotId: assignLot.id,
         targetZone: assignZone,
         notes: assignNotes || undefined,
+        scanProof: assignScanToken ? { lotToken: assignScanToken } : undefined,
         _lotStockStatus: assignLot.stock_status ?? "STOCK_LIBERE",
-        _receptionStatus: "VALIDE",
-      });
+        ...(assignLot.reception_status ? { _receptionStatus: assignLot.reception_status } : {}),
+      } as any);
     } catch {
       return; // The hook shows the server reason; keep the dialog open.
     }
     setAssignLot(null);
     setAssignZone("");
     setAssignNotes("");
-  }, [assignLot, assignZone, assignNotes, moveLot]);
+    setAssignScanToken("");
+  }, [assignLot, assignZone, assignNotes, assignScanToken, moveLot]);
 
   // ── Movement form ─────────────────────────────────────────────────────────
   const [mvtForm, setMvtForm] = useState({
-    movementType: "TRANSFERT" as StorageMovementType,
+    movementType: "ENTREE_ZONE" as StorageMovementType,
     sourceLocationId: "none",
     destinationLocationId: "",
     destinationZoneId: "none",
@@ -279,6 +305,7 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
   const { data: inventoryCounts = [] } = useInventoryCounts();
 
   const moveStock = useMoveStorageStock();
+  const suggestLocation = useSuggestStorageLocation();
   const createReading = useCreateStorageReading();
   const createZone = useCreateZone();
   const updateZone = useUpdateZone();
@@ -476,25 +503,45 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
     await Promise.all([refetchZones(), refetchLocations(), refetchMovements(), refetchLots()]);
   }, [refetchZones, refetchLocations, refetchMovements, refetchLots]);
 
+  const canSubmitOverride =
+    allowManualOverride && !lotScanToken && manualOverrideReason.trim().length >= 5;
+  const canSubmitMovement =
+    Boolean(mvtForm.lotCode.trim()) &&
+    Boolean(lotScanToken || canSubmitOverride) &&
+    Boolean(mvtForm.destinationLocationId);
+
   const handleMovementSubmit = useCallback(async () => {
-    if (!mvtForm.lotCode || !lotScanToken || !mvtForm.destinationLocationId) return;
+    if (!canSubmitMovement) return;
     await moveStock.mutateAsync({
       sourceLocationId: mvtForm.sourceLocationId === "none" ? undefined : mvtForm.sourceLocationId,
       destinationLocationId: mvtForm.destinationLocationId,
       destinationZoneId: mvtForm.destinationZoneId === "none" ? undefined : mvtForm.destinationZoneId,
-      lotCode: mvtForm.lotCode,
+      lotCode: mvtForm.lotCode.trim(),
       variety: mvtForm.variety || undefined,
       quantityPalettes: Number(mvtForm.quantityPalettes) || 1,
       quantityKg: mvtForm.quantityKg ? Number(mvtForm.quantityKg) : undefined,
-      movementType: mvtForm.movementType,
+      movementType: mvtForm.sourceLocationId === "none" && mvtForm.movementType === "TRANSFERT"
+        ? "ENTREE_ZONE"
+        : mvtForm.movementType,
       reason: mvtForm.reason,
       notes: mvtForm.notes || undefined,
       requestId: crypto.randomUUID(),
-      scanProof: { lotToken: lotScanToken },
+      ...(lotScanToken ? { scanProof: { lotToken: lotScanToken } } : { manualOverrideReason: manualOverrideReason.trim() }),
     } as any);
-    setMvtForm(f => ({ ...f, lotCode: "", variety: "", quantityPalettes: "1", quantityKg: "", notes: "" }));
+    setMvtForm(f => ({
+      ...f,
+      lotCode: "",
+      variety: "",
+      quantityPalettes: "1",
+      quantityKg: "",
+      sourceLocationId: "none",
+      destinationLocationId: "",
+      destinationZoneId: "none",
+      notes: "",
+    }));
     setLotScanToken("");
-  }, [lotScanToken, mvtForm, moveStock]);
+    setManualOverrideReason("");
+  }, [canSubmitMovement, lotScanToken, manualOverrideReason, mvtForm, moveStock]);
 
   const handleReadingSubmit = useCallback(async () => {
     if (!readingForm.storageZoneId || !readingForm.temperatureC) return;
@@ -519,71 +566,76 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
       {/* ── Header ── */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Primary action — scan-to-move from anywhere in the work-center. */}
-          <Button
-            size="sm"
-            disabled={!lotsQuery.currentData}
-            className="gap-2 "
-            onClick={() => { setTab("mouvements"); setScannerOpen(true); }}
-          >
-            <ArrowRightLeft className="h-3.5 w-3.5" />
-            Déplacer un lot
-          </Button>
-          <Button variant="outline" size="sm" className="gap-2 " onClick={handleRefresh}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            Actualiser
+          {canMoveStock && (
+            <Button
+              size="sm"
+              disabled={!lotsQuery.currentData}
+              className="min-h-11 gap-2 px-4 text-sm font-semibold"
+              onClick={() => {
+                setTab("mouvements");
+                setScannerTarget("movement");
+                setScannerOpen(true);
+              }}
+            >
+              <ArrowRightLeft className="h-4 w-4" />
+              {t("storage.moveLot", "Déplacer un lot")}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" className="min-h-11 gap-2 px-4 text-sm" onClick={handleRefresh}>
+            <RefreshCw className="h-4 w-4" />
+            {t("common.refresh", "Actualiser")}
           </Button>
         </div>
       </div>
 
       {/* ── Unplaced lots banner ── */}
       {unplacedLots.length > 0 && (
-        <div className="flex flex-col gap-3 border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center bg-amber-100">
-              <AlertTriangle className="h-4.5 w-4.5 text-amber-600" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-100">
+              <AlertTriangle className="h-5 w-5 text-amber-600" />
             </div>
             <div>
               <p className="text-sm font-semibold text-amber-800">
-                {unplacedLots.length} lot{unplacedLots.length > 1 ? "s" : ""} libéré{unplacedLots.length > 1 ? "s" : ""} sans zone
+                {t("storage.unplacedLots", { count: unplacedLots.length, defaultValue: `${unplacedLots.length} lot${unplacedLots.length > 1 ? "s" : ""} libéré${unplacedLots.length > 1 ? "s" : ""} sans zone` })}
               </p>
               <p className="text-xs text-amber-700">
-                Ces lots ont passé le QC mais ne sont pas encore affectés à un emplacement de stockage.
+                {t("storage.unplacedHint", "Ces lots ont passé le QC mais ne sont pas encore affectés à un emplacement de stockage.")}
               </p>
             </div>
           </div>
           <Button
             size="sm"
-            className="shrink-0"
+            className="min-h-11 shrink-0 px-4 font-semibold"
             onClick={() => { setTab("lots"); setLotStatusFilter("STOCK_LIBERE"); }}
           >
-            Affecter les lots
-            <ChevronRight className="ms-1 h-4 w-4" />
+            {t("storage.assignLots", "Affecter les lots")}
+            <ChevronRight className="ms-1 h-4 w-4 rtl:rotate-180" />
           </Button>
         </div>
       )}
 
       {/* ── Raw overdue alert ── */}
       {rawOverdue.length > 0 && (
-        <div className="flex items-center gap-3 border border-red-200 bg-red-50 p-4">
+        <div className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
           <ShieldAlert className="h-5 w-5 shrink-0 text-red-600" />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-red-800">
-              {rawOverdue.length} réception{rawOverdue.length > 1 ? "s" : ""} en stockage brut depuis plus de 48h
+              {t("storage.rawOverdue", { count: rawOverdue.length, defaultValue: `${rawOverdue.length} réception${rawOverdue.length > 1 ? "s" : ""} en stockage brut depuis plus de 48h` })}
             </p>
-            <p className="text-xs text-red-700">Affecter à fumigation dès que possible (règle RG-S10)</p>
+            <p className="text-xs text-red-700">{t("storage.rawOverdueHint", "Affecter à fumigation dès que possible (règle RG-S10)")}</p>
           </div>
         </div>
       )}
 
       {/* ── DLC alerts ── */}
       {dlcAlerts.length > 0 && (
-        <div className="flex items-center gap-3 border border-rose-200 bg-rose-50 p-4">
+        <div className="flex items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4">
           <Clock className="h-5 w-5 shrink-0 text-rose-600" />
           <p className="text-sm text-rose-800">
-            <span className="font-semibold">{dlcAlerts.length} alerte{dlcAlerts.length > 1 ? "s" : ""} DLC :</span>{" "}
+            <span className="font-semibold">{t("storage.dlcAlert", { count: dlcAlerts.length, defaultValue: `${dlcAlerts.length} alerte${dlcAlerts.length > 1 ? "s" : ""} DLC :` })}</span>{" "}
             {dlcAlerts.slice(0, 2).map(a => a.title).join(" · ")}
-            {dlcAlerts.length > 2 && ` +${dlcAlerts.length - 2} autres`}
+            {dlcAlerts.length > 2 && ` ${t("storage.moreAlerts", { count: dlcAlerts.length - 2, defaultValue: `+${dlcAlerts.length - 2} autres` })}`}
           </p>
         </div>
       )}
@@ -591,23 +643,33 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
       <LotTraceabilityDialog open={Boolean(traceLot)} onOpenChange={(open) => !open && setTraceLot("")} lotNumber={traceLot} />
 
       {/* ── Main tabs ── */}
-      <DataState source={lotsSource} data={lotsQuery.currentData} isEmpty={false} what="les lots en stock">
+      <DataState source={lotsSource} data={lotsQuery.currentData} isEmpty={false} what={t("storage.lotsWhat", "les lots en stock")}>
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
-        <TabsList className="flex flex-wrap gap-1">
-          {[
-            { id: "dashboard",  label: "Vue d'ensemble",       icon: Activity },
-            { id: "lots",       label: "Lots en stock",          icon: BoxIcon },
-            { id: "zones",      label: "Zones & emplacements",   icon: MapPin },
-            { id: "mouvements", label: "Mouvements",             icon: ArrowRightLeft },
-            { id: "conditions", label: "Conditions",             icon: Thermometer },
-            ...(canManage ? [{ id: "gestion", label: "Gestion", icon: Settings2 }] : []),
-          ].map(({ id, label, icon: Icon }) => (
+        <TabsList className={cn("flex flex-wrap gap-1.5", isFloorStorekeeper && "grid w-full grid-cols-3 h-auto p-1.5 rounded-2xl")}>
+          {(isFloorStorekeeper
+            ? [
+                { id: "lots", label: t("storage.tabs.lotsToStore", "Lots à ranger"), icon: BoxIcon },
+                { id: "mouvements", label: t("storage.tabs.movements", "Mouvements"), icon: ArrowRightLeft },
+                { id: "zones", label: t("storage.tabs.zones", "Zones"), icon: MapPin },
+              ]
+            : [
+                { id: "dashboard", label: t("storage.tabs.dashboard", "Vue d'ensemble"), icon: Activity },
+                { id: "lots", label: t("storage.tabs.lotsInStock", "Lots en stock"), icon: BoxIcon },
+                { id: "zones", label: t("storage.tabs.zonesAndLocations", "Zones & emplacements"), icon: MapPin },
+                { id: "mouvements", label: t("storage.tabs.movements", "Mouvements"), icon: ArrowRightLeft },
+                { id: "conditions", label: t("storage.tabs.conditions", "Conditions"), icon: Thermometer },
+                ...(canManageZones ? [{ id: "gestion", label: t("storage.tabs.manage", "Gestion"), icon: Settings2 }] : []),
+              ]
+          ).map(({ id, label, icon: Icon }) => (
             <TabsTrigger
               key={id}
               value={id}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm"
+              className={cn(
+                "flex items-center justify-center gap-2 text-sm font-medium",
+                isFloorStorekeeper ? "min-h-12 rounded-xl px-3" : "min-h-11 px-3 py-1.5",
+              )}
             >
-              <Icon className="h-3.5 w-3.5" />
+              <Icon className="h-4 w-4 shrink-0" />
               <span className="hidden sm:inline">{label}</span>
               <span className="sm:hidden">{label.split(" ")[0]}</span>
             </TabsTrigger>
@@ -809,18 +871,22 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <div className="relative flex-1">
               <Input
-                placeholder="Rechercher un lot, variété, zone…"
+                placeholder={t("storage.lotsTab.searchPlaceholder", "Rechercher un lot, variété, zone…")}
                 value={lotSearch}
                 onChange={e => { setLotSearch(e.target.value); setLotPage(0); }}
                 className="ps-9"
               />
               <Eye className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             </div>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {[
-                ["all", "Tous"], ["STOCK_LIBERE", "Disponibles"], ["EN_QUARANTAINE", "En quarantaine"], ["STOCK_REJETE", "Rejetés"], ["NON_STOCKE", "Non affectés"],
+                ["all", t("storage.lotsTab.filterAll", "Tous")],
+                ["STOCK_LIBERE", t("storage.lotsTab.filterAvailable", "Disponibles")],
+                ["EN_QUARANTAINE", t("storage.lotsTab.filterQuarantine", "En quarantaine")],
+                ["STOCK_REJETE", t("storage.lotsTab.filterRejected", "Rejetés")],
+                ["NON_STOCKE", t("storage.lotsTab.filterUnassigned", "Non affectés")],
               ].map(([value, label]) => (
-                <Button key={value} type="button" size="sm" variant={lotStatusFilter === value ? "secondary" : "ghost"} aria-pressed={lotStatusFilter === value} onClick={() => { setLotStatusFilter(value); setLotPage(0); }}>
+                <Button key={value} type="button" size="sm" className="min-h-11 px-3.5" variant={lotStatusFilter === value ? "secondary" : "ghost"} aria-pressed={lotStatusFilter === value} onClick={() => { setLotStatusFilter(value); setLotPage(0); }}>
                   {label}
                 </Button>
               ))}
@@ -828,33 +894,33 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
           </div>
 
           <p className="text-xs text-muted-foreground">
-            {filteredLots.length} lot{filteredLots.length !== 1 ? "s" : ""}
-            {lotStatusFilter !== "all" ? ` · filtre: ${stockStatusLabel[lotStatusFilter]}` : ""}
+            {t("storage.lotsTab.count", { count: filteredLots.length, defaultValue: `${filteredLots.length} lot${filteredLots.length !== 1 ? "s" : ""}` })}
+            {lotStatusFilter !== "all" ? t("storage.lotsTab.filterSuffix", { label: t(`storage.lotsTab.statusShort.${lotStatusFilter}`, stockStatusLabel[lotStatusFilter] ?? lotStatusFilter), defaultValue: ` · filtre: ${stockStatusLabel[lotStatusFilter]}` }) : ""}
           </p>
 
           {/* Table */}
           <Card className="border-border/60">
             <CardContent className="p-0">
               {lotsLoading ? (
-                <div className="py-16 text-center text-sm text-muted-foreground">Chargement des lots…</div>
+                <div className="py-16 text-center text-sm text-muted-foreground">{t("storage.lotsTab.loading", "Chargement des lots…")}</div>
               ) : filteredLots.length === 0 ? (
                 <div className="py-16 text-center">
                   <BoxIcon className="mx-auto mb-3 h-10 w-10 text-muted-foreground" />
-                  <p className="text-sm text-muted-foreground">Aucun lot correspondant</p>
+                  <p className="text-sm text-muted-foreground">{t("storage.lotsTab.empty", "Aucun lot correspondant")}</p>
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead>Lot interne</TableHead>
-                        <TableHead>Lot fournisseur</TableHead>
-                        <TableHead>Variété</TableHead>
-                        <TableHead className="text-end">Qté</TableHead>
-                        <TableHead>Zone stockage</TableHead>
-                        <TableHead>Statut</TableHead>
-                        <TableHead>Date entrée</TableHead>
-                        {canManage && <TableHead />}
+                        <TableHead>{t("storage.lotsTab.cols.internalLot", "Lot interne")}</TableHead>
+                        <TableHead>{t("storage.lotsTab.cols.supplierLot", "Lot fournisseur")}</TableHead>
+                        <TableHead>{t("storage.lotsTab.cols.variety", "Variété")}</TableHead>
+                        <TableHead className="text-end">{t("storage.lotsTab.cols.qty", "Qté")}</TableHead>
+                        <TableHead>{t("storage.lotsTab.cols.zone", "Zone stockage")}</TableHead>
+                        <TableHead>{t("storage.lotsTab.cols.status", "Statut")}</TableHead>
+                        <TableHead>{t("storage.lotsTab.cols.entryDate", "Date entrée")}</TableHead>
+                        {canMoveStock && <TableHead />}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -863,8 +929,8 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                           <TableCell>
                             <button
                               type="button"
-                              className="font-mono text-sm hover:underline"
-                              title="Voir la traçabilité du lot"
+                              className="min-h-11 font-mono text-sm hover:underline"
+                              title={t("storage.lotsTab.traceTitle", "Voir la traçabilité du lot")}
                               disabled={!lot.lot_internal}
                               onClick={() => setTraceLot(lot.lot_internal ?? "")}
                             >
@@ -886,16 +952,20 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                           </TableCell>
                           <TableCell>
                             <Badge className={cn("rounded-full text-xs", stockStatusCls[lot.stock_status ?? ""] ?? "border-slate-200 bg-slate-50 text-slate-600")}>
-                              {stockStatusLabel[lot.stock_status ?? ""] ?? lot.stock_status ?? "—"}
+                              {lot.stock_status
+                                ? t(`storage.lotsTab.statusShort.${lot.stock_status}`, stockStatusLabel[lot.stock_status] ?? lot.stock_status)
+                                : "—"}
                             </Badge>
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">{fmt(lot.created_at)}</TableCell>
-                          {canManage && (
+                          {canMoveStock && (
                             <TableCell>
-                              {(!lot.storage_zone_code || lot.stock_status === "STOCK_LIBERE") && (
-                                <Button variant="ghost" size="sm" onClick={() => setAssignLot(lot)}>
-                                  {lot.stock_status === "STOCK_LIBERE" ? <Truck className="me-1 h-3 w-3" /> : <ShieldAlert className="me-1 h-3 w-3" />}
-                                  {lot.stock_status === "STOCK_LIBERE" ? "Affecter" : "Isoler"}
+                              {lot.stock_status !== "STOCK_REJETE" && (
+                                <Button variant="outline" size="sm" className="min-h-11 px-3" onClick={() => openAssignLot(lot)}>
+                                  {lot.stock_status === "STOCK_LIBERE" ? <Truck className="me-1.5 h-3.5 w-3.5" /> : <ShieldAlert className="me-1.5 h-3.5 w-3.5" />}
+                                  {lot.stock_status === "STOCK_LIBERE"
+                                    ? (lot.storage_zone_code ? t("storage.lotsTab.actions.move", "Déplacer") : t("storage.lotsTab.actions.assign", "Affecter"))
+                                    : t("storage.lotsTab.actions.isolate", "Isoler")}
                                 </Button>
                               )}
                             </TableCell>
@@ -910,9 +980,9 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
           </Card>
           {filteredLots.length > LOT_PAGE_SIZE && (
             <div className="flex items-center justify-end gap-2 text-sm text-muted-foreground">
-              <span>{lotPage * LOT_PAGE_SIZE + 1} à {Math.min((lotPage + 1) * LOT_PAGE_SIZE, filteredLots.length)} sur {filteredLots.length}</span>
-              <Button type="button" size="sm" variant="outline" disabled={lotPage === 0} onClick={() => setLotPage((page) => page - 1)}>Précédents</Button>
-              <Button type="button" size="sm" variant="outline" disabled={(lotPage + 1) * LOT_PAGE_SIZE >= filteredLots.length} onClick={() => setLotPage((page) => page + 1)}>Suivants</Button>
+              <span>{t("storage.lotsTab.pageRange", { from: lotPage * LOT_PAGE_SIZE + 1, to: Math.min((lotPage + 1) * LOT_PAGE_SIZE, filteredLots.length), total: filteredLots.length, defaultValue: `${lotPage * LOT_PAGE_SIZE + 1} à ${Math.min((lotPage + 1) * LOT_PAGE_SIZE, filteredLots.length)} sur ${filteredLots.length}` })}</span>
+              <Button type="button" size="sm" variant="outline" className="min-h-11 px-3.5" disabled={lotPage === 0} onClick={() => setLotPage((page) => page - 1)}>{t("storage.lotsTab.prev", "Précédents")}</Button>
+              <Button type="button" size="sm" variant="outline" className="min-h-11 px-3.5" disabled={(lotPage + 1) * LOT_PAGE_SIZE >= filteredLots.length} onClick={() => setLotPage((page) => page + 1)}>{t("storage.lotsTab.next", "Suivants")}</Button>
             </div>
           )}
         </TabsContent>
@@ -1091,7 +1161,7 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
         <TabsContent value="mouvements">
           <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
             {/* Form */}
-            {canManage && (
+            {canMoveStock && (
               <Card className="h-fit border-border/60">
                 <CardHeader className="pb-3">
                   <CardTitle className="flex items-center gap-2 text-base">
@@ -1106,7 +1176,7 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                       value={mvtForm.movementType}
                       onValueChange={v => setMvtForm(f => ({ ...f, movementType: v as StorageMovementType }))}
                     >
-                      <SelectTrigger ><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="h-11"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {Object.entries(storageMovementTypeLabels).map(([k, label]) => (
                           <SelectItem key={k} value={k}>{label}</SelectItem>
@@ -1119,34 +1189,63 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                     <Label>Code du lot <span className="text-destructive">*</span></Label>
                     <div className="flex gap-2">
                       <Input
-                        placeholder="Scanner le QR/SSCC du lot"
+                        placeholder={allowManualOverride ? "Scanner QR ou saisir code lot" : "Scanner le QR/SSCC du lot"}
+                        className="h-11 font-mono"
                         value={mvtForm.lotCode}
-                        readOnly
-                        
+                        readOnly={!allowManualOverride || Boolean(lotScanToken)}
+                        onChange={e => setMvtForm(f => ({ ...f, lotCode: e.target.value }))}
                       />
                       <Button
                         type="button"
                         variant="outline"
                         size="icon"
-                        className="shrink-0"
+                        className="h-11 w-11 shrink-0"
                         aria-label="Scanner le lot"
-                        onClick={() => setScannerOpen(true)}
+                        onClick={() => { setScannerTarget("movement"); setScannerOpen(true); }}
                       >
-                        <QrCode className="h-4 w-4" />
+                        <QrCode className="h-5 w-5" />
                       </Button>
                     </div>
+                    {lotScanToken && (
+                      <p className="text-xs font-medium text-emerald-700">
+                        Scan QR vérifié
+                      </p>
+                    )}
                   </div>
+
+                  {allowManualOverride && !lotScanToken && (
+                    <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50/70 p-3">
+                      <Label htmlFor="mvt-override-reason" className="text-xs font-semibold text-amber-900">
+                        Motif saisie manuelle sans scan (min. 5 car.)
+                      </Label>
+                      <Input
+                        id="mvt-override-reason"
+                        className="h-11 bg-background"
+                        placeholder="Ex : Étiquette QR abîmée à l'entrée quai"
+                        value={manualOverrideReason}
+                        onChange={e => setManualOverrideReason(e.target.value)}
+                      />
+                    </div>
+                  )}
 
                   <div className="space-y-2">
                     <Label>Emplacement source</Label>
                     <Select
                       value={mvtForm.sourceLocationId}
-                      onValueChange={v => setMvtForm(f => ({ ...f, sourceLocationId: v }))}
+                      onValueChange={v => setMvtForm(f => ({
+                        ...f,
+                        sourceLocationId: v,
+                        movementType: v === "none" && f.movementType === "TRANSFERT" ? "ENTREE_ZONE" : f.movementType,
+                      }))}
                     >
-                      <SelectTrigger ><SelectValue placeholder="Sélectionner" /></SelectTrigger>
+                      <SelectTrigger className="h-11"><SelectValue placeholder="Sélectionner" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="none">Aucun (entrée externe)</SelectItem>
-                        {allLocations.map(l => <SelectItem key={l.id} value={l.id}>{l.code} — {l.zone_code}</SelectItem>)}
+                        {allLocations.map(l => (
+                          <SelectItem key={l.id} value={l.id}>
+                            {l.zone_code ?? "—"} · {l.code} ({locationStatusLabel[l.location_status]})
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -1161,9 +1260,13 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                         setMvtForm(f => ({ ...f, destinationLocationId: v, destinationZoneId: zone?.id ?? "none" }));
                       }}
                     >
-                      <SelectTrigger ><SelectValue placeholder="Sélectionner" /></SelectTrigger>
+                      <SelectTrigger className="h-11"><SelectValue placeholder="Sélectionner" /></SelectTrigger>
                       <SelectContent>
-                        {allLocations.map(l => <SelectItem key={l.id} value={l.id}>{l.code} — {l.zone_code}</SelectItem>)}
+                        {allLocations.map(l => (
+                          <SelectItem key={l.id} value={l.id} disabled={l.location_status === "blocked"}>
+                            {l.zone_code ?? "—"} · {l.code} ({locationStatusLabel[l.location_status]})
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -1173,20 +1276,24 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                       <Label>Palettes</Label>
                       <Input
                         type="number"
+                        inputMode="numeric"
                         min="1"
+                        className="h-11 tabular-nums"
                         value={mvtForm.quantityPalettes}
                         onChange={e => setMvtForm(f => ({ ...f, quantityPalettes: e.target.value }))}
-                        
                       />
                     </div>
                     <div className="space-y-2">
                       <Label>Quantité (kg)</Label>
                       <Input
                         type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.1"
+                        className="h-11 tabular-nums"
                         placeholder="Optionnel"
                         value={mvtForm.quantityKg}
                         onChange={e => setMvtForm(f => ({ ...f, quantityKg: e.target.value }))}
-                        
                       />
                     </div>
                   </div>
@@ -1197,7 +1304,7 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                       value={mvtForm.reason}
                       onValueChange={v => setMvtForm(f => ({ ...f, reason: v as StorageMovementReason }))}
                     >
-                      <SelectTrigger ><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="h-11"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {Object.entries(storageMovementReasonLabels).map(([k, label]) => (
                           <SelectItem key={k} value={k}>{label}</SelectItem>
@@ -1212,18 +1319,22 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                       placeholder="Observations optionnelles…"
                       value={mvtForm.notes}
                       onChange={e => setMvtForm(f => ({ ...f, notes: e.target.value }))}
-                      className="min-h-[72px] resize-none "
+                      className="min-h-[72px] resize-none"
                     />
                   </div>
 
-                  {(!lotScanToken || !mvtForm.destinationLocationId) && (
+                  {!canSubmitMovement && (
                     <p className="text-xs text-muted-foreground">
-                      {!lotScanToken ? "Scannez le lot pour continuer. La saisie à la main n'est pas acceptée." : "Choisissez l'emplacement de destination."}
+                      {!lotScanToken && !canSubmitOverride
+                        ? allowManualOverride
+                          ? "Scannez le lot ou indiquez un motif de saisie manuelle (5 car. min.)."
+                          : "Scannez le lot pour continuer. La saisie à la main n'est pas acceptée."
+                        : "Choisissez l'emplacement de destination."}
                     </p>
                   )}
                   <Button
-                    className="w-full"
-                    disabled={!mvtForm.lotCode || !lotScanToken || !mvtForm.destinationLocationId || moveStock.isPending}
+                    className="min-h-12 w-full font-semibold"
+                    disabled={!canSubmitMovement || moveStock.isPending}
                     onClick={handleMovementSubmit}
                   >
                     {moveStock.isPending ? "Enregistrement…" : "Enregistrer le mouvement"}
@@ -1459,7 +1570,7 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
         {/* ════════════════════════════════════════════════
             TAB 6 — GESTION (zones + emplacements CRUD)
         ════════════════════════════════════════════════ */}
-        {canManage && (
+        {canManageZones && (
           <TabsContent value="gestion" className="space-y-4">
 
             {/* ── Zones ── */}
@@ -1529,19 +1640,19 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                               <div className="flex items-center gap-1">
                                 <Button
                                   variant="ghost" size="icon"
-                                  className="h-9 w-9"
+                                  className="h-11 w-11"
                                   aria-label={`Modifier la zone ${z.code}`}
                                   onClick={() => openZoneEdit(z)}
                                 >
-                                  <Pencil className="h-3.5 w-3.5" />
+                                  <Pencil className="h-4 w-4" />
                                 </Button>
                                 <Button
                                   variant="ghost" size="icon"
-                                  className="h-9 w-9 text-destructive hover:bg-destructive/10"
+                                  className="h-11 w-11 text-destructive hover:bg-destructive/10"
                                   aria-label={`Supprimer la zone ${z.code}`}
                                   onClick={() => setDeleteZoneConfirm(z)}
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <Trash2 className="h-4 w-4" />
                                 </Button>
                               </div>
                             </TableCell>
@@ -1567,7 +1678,7 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                   </CardTitle>
                   <div className="flex items-center gap-2">
                     <Select value={mgmtZoneFilter} onValueChange={setMgmtZoneFilter}>
-                      <SelectTrigger className="w-44 ">
+                      <SelectTrigger className="h-11 w-44">
                         <SelectValue placeholder="Toutes les zones" />
                       </SelectTrigger>
                       <SelectContent>
@@ -1575,7 +1686,7 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                         {zones.map(z => <SelectItem key={z.id} value={z.id}>{z.code}</SelectItem>)}
                       </SelectContent>
                     </Select>
-                    <Button size="sm" className="gap-1.5 " onClick={openLocCreate}>
+                    <Button size="sm" className="min-h-11 gap-1.5 px-3.5" onClick={openLocCreate}>
                       <Plus className="h-4 w-4" />
                       Nouvel emplacement
                     </Button>
@@ -1591,7 +1702,7 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                     <div className="py-12 text-center">
                       <MapPin className="mx-auto mb-3 h-10 w-10 text-muted-foreground" />
                       <p className="text-sm text-muted-foreground">Aucun emplacement</p>
-                      <Button size="sm" className="mt-3 " onClick={openLocCreate}>
+                      <Button size="sm" className="mt-3 min-h-11 px-4" onClick={openLocCreate}>
                         <Plus className="me-1.5 h-4 w-4" />
                         Ajouter un emplacement
                       </Button>
@@ -1629,19 +1740,19 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                                 <div className="flex items-center gap-1">
                                   <Button
                                     variant="ghost" size="icon"
-                                    className="h-9 w-9"
+                                    className="h-11 w-11"
                                     aria-label={`Modifier l'emplacement ${l.code}`}
                                     onClick={() => openLocEdit(l)}
                                   >
-                                    <Pencil className="h-3.5 w-3.5" />
+                                    <Pencil className="h-4 w-4" />
                                   </Button>
                                   <Button
                                     variant="ghost" size="icon"
-                                    className="h-9 w-9 text-destructive hover:bg-destructive/10"
+                                    className="h-11 w-11 text-destructive hover:bg-destructive/10"
                                     aria-label={`Supprimer l'emplacement ${l.code}`}
                                     onClick={() => setDeleteLocConfirm(l)}
                                   >
-                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <Trash2 className="h-4 w-4" />
                                   </Button>
                                 </div>
                               </TableCell>
@@ -1660,7 +1771,7 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
       </DataState>
 
       {/* ── Assign lot dialog ── */}
-      <Dialog open={!!assignLot} onOpenChange={open => { if (!open) { setAssignLot(null); setAssignZone(""); } }}>
+      <Dialog open={!!assignLot} onOpenChange={open => { if (!open) { setAssignLot(null); setAssignZone(""); setAssignScanToken(""); } }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -1670,21 +1781,21 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
           </DialogHeader>
           {assignLot && (
             <div className="space-y-4">
-              <div className="border border-border/60 bg-muted/30 p-3 text-sm">
-                <p className="font-semibold text-foreground">{assignLot.lot_internal ?? assignLot.id}</p>
+              <div className="rounded-lg border border-border/60 bg-muted/30 p-3 text-sm">
+                <p className="font-mono font-semibold text-foreground">{assignLot.lot_internal ?? assignLot.id}</p>
                 <p className="text-muted-foreground">{assignLot.variety ?? "—"} · {fmtNum(assignLot.quantity, ` ${assignLot.unit ?? "kg"}`)}</p>
               </div>
               {assignLot.stock_status !== "STOCK_LIBERE" && (
-                <p className="rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-800">
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-800">
                   Ce lot reste bloqué : cette affectation ne le libère pas. Seules les zones de quarantaine sont proposées.
                 </p>
               )}
               <div className="space-y-2">
                 <Label>Zone de stockage <span className="text-destructive">*</span></Label>
                 <Select value={assignZone} onValueChange={setAssignZone}>
-                  <SelectTrigger aria-label="Zone de stockage"><SelectValue placeholder="Choisir une zone" /></SelectTrigger>
+                  <SelectTrigger className="h-11" aria-label="Zone de stockage"><SelectValue placeholder="Choisir une zone" /></SelectTrigger>
                   <SelectContent>
-                    {zones.filter(z => z.is_active !== false && checkLotStorageAllowed({ lotStockStatus: assignLot.stock_status ?? "", receptionStatus: "VALIDE", targetZoneCode: z.code }).allowed).map(z => (
+                    {zones.filter(z => z.is_active !== false && checkLotStorageAllowed({ lotStockStatus: assignLot.stock_status ?? "", receptionStatus: assignLot.reception_status ?? "VALIDE", targetZoneCode: z.code }).allowed).map(z => (
                       <SelectItem key={z.id} value={z.code}>
                         {z.code} — {familyLabel[z.storage_family] ?? z.storage_family}
                         {z.current_load_palettes != null && ` (${zoneOccupancy(z, zoneLoadsKg.get(z.code))}% occupé)`}
@@ -1693,23 +1804,38 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
                   </SelectContent>
                 </Select>
               </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
+                <span className="text-xs text-muted-foreground">
+                  {assignScanToken ? "Preuve QR vérifiée" : "Scan QR du lot (si contrôle scan actif)"}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-10 gap-1.5"
+                  onClick={() => { setScannerTarget("assign"); setScannerOpen(true); }}
+                >
+                  <QrCode className="h-4 w-4" />
+                  {assignScanToken ? "Rescanner" : "Scanner QR"}
+                </Button>
+              </div>
               <div className="space-y-2">
                 <Label>Notes</Label>
                 <Input
+                  className="h-11"
                   placeholder="Optionnel"
                   value={assignNotes}
                   onChange={e => setAssignNotes(e.target.value)}
-                  
                 />
               </div>
             </div>
           )}
           <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => { setAssignLot(null); setAssignZone(""); }}>
+            <Button variant="outline" className="min-h-11" onClick={() => { setAssignLot(null); setAssignZone(""); setAssignScanToken(""); }}>
               Annuler
             </Button>
             <Button
-              
+              className="min-h-11 font-semibold"
               disabled={!assignZone || moveLot.isPending}
               onClick={handleAssign}
             >
@@ -1731,10 +1857,53 @@ export const StorageZonesOverview = ({ canManage = true, defaultTab = "dashboard
               || resolved.stockLot?.source_lot_internal
               || normalizeQr(v),
             );
-            setMvtForm(f => ({ ...f, lotCode: code }));
+            if (scannerTarget === "assign") {
+              setAssignScanToken(resolved.scanToken);
+              setScannerOpen(false);
+              toast.success(`Scan vérifié : ${code}`);
+              return;
+            }
+
+            const srcLocationId =
+              resolved.stockLot?.storage_location_id && allLocations.some(l => l.id === String(resolved.stockLot?.storage_location_id))
+                ? String(resolved.stockLot.storage_location_id)
+                : "none";
+            const detectedVariety = resolved.stockLot?.variety ? String(resolved.stockLot.variety) : "";
+            const detectedQty = resolved.stockLot?.current_quantity != null ? String(resolved.stockLot.current_quantity) : "";
+
+            setMvtForm(f => ({
+              ...f,
+              lotCode: code,
+              sourceLocationId: srcLocationId,
+              movementType: srcLocationId !== "none" ? "TRANSFERT" : "ENTREE_ZONE",
+              variety: detectedVariety || f.variety,
+              quantityKg: detectedQty || f.quantityKg,
+            }));
             setLotScanToken(resolved.scanToken);
+            setManualOverrideReason("");
             setScannerOpen(false);
             toast.success(`Lot scanné : ${code}`);
+
+            try {
+              const suggestion = await suggestLocation.mutateAsync({
+                variety: detectedVariety || undefined,
+                lotIsBio: Boolean(resolved.stockLot?.is_bio),
+                quantityPalettes: 1,
+              });
+              if (suggestion?.suggestion?.id) {
+                setMvtForm(f => (
+                  f.destinationLocationId
+                    ? f
+                    : {
+                        ...f,
+                        destinationLocationId: suggestion.suggestion!.id,
+                        destinationZoneId: suggestion.zone?.id ?? "none",
+                      }
+                ));
+              }
+            } catch {
+              // Location suggestion is helpful guidance, never a blocker.
+            }
           } catch (error) {
             toast.error(error instanceof Error ? error.message : "Scan invalide");
           }

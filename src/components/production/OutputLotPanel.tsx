@@ -74,8 +74,8 @@ export const OutputLotPanel = ({
           </Badge>
         </div>
         {canRecord && !isReadOnly && (
-          <Button size="sm" variant="outline" className="h-9 gap-1.5 text-xs" onClick={() => setAddOpen((v) => !v)}>
-            <Plus className="h-3.5 w-3.5" />
+          <Button size="sm" variant="outline" className="min-h-11 gap-1.5 px-3 text-sm" onClick={() => setAddOpen((v) => !v)}>
+            <Plus className="h-4 w-4" />
             Enregistrer un lot PF
           </Button>
         )}
@@ -104,11 +104,12 @@ export const OutputLotPanel = ({
                 <div className="flex gap-1.5">
                   <Input
                     type="number"
+                    inputMode="decimal"
                     min="0.01"
                     step="0.01"
                     value={qty}
                     onChange={(e) => setQty(e.target.value)}
-                    className="h-8 text-sm"
+                    className="h-11 text-base font-semibold tabular-nums"
                     placeholder="0.00"
                   />
                   <span className="flex items-center text-xs text-muted-foreground">{targetUnit}</span>
@@ -119,18 +120,18 @@ export const OutputLotPanel = ({
                 <Input
                   value={variety}
                   onChange={(e) => setVariety(e.target.value)}
-                  className="h-8 text-sm"
+                  className="h-11 text-sm"
                   placeholder="ex: Deglet Nour"
                 />
               </div>
             </div>
             <div className="flex justify-end gap-2">
-              <Button size="sm" variant="ghost" className="h-9 text-xs" onClick={() => { setAddOpen(false); setQty(''); setVariety(''); }}>
+              <Button size="sm" variant="ghost" className="min-h-11 px-4 text-sm" onClick={() => { setAddOpen(false); setQty(''); setVariety(''); }}>
                 Annuler
               </Button>
               <Button
                 size="sm"
-                className="h-9 text-xs"
+                className="min-h-11 px-4 text-sm font-semibold"
                 onClick={handleRecord}
                 disabled={!qty || parseFloat(qty) <= 0 || recordOutput.isPending}
               >

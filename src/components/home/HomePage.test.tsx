@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { HomePage } from './HomePage';
@@ -47,5 +47,55 @@ describe('HomePage', () => {
   it('gives inspectors their queue', () => {
     renderHome({ ...known, qualityLots: 3 }, true);
     expect(screen.getByText('3 contrôles QC à faire')).toBeInTheDocument();
+  });
+
+  it('filters unrelated tasks for triage operators and routes workshop to triage stage', () => {
+    const onNavigate = vi.fn();
+    render(
+      <HomePage
+        onNavigate={onNavigate}
+        roles={['operateur_triage_ia']}
+        accessibleTabs={['home', 'production', 'alerts', 'storage', 'receptions']}
+        metrics={{
+          ...known,
+          activeAlertsCount: 5,
+          quarantinedLots: 4,
+          draftReceptions: 2,
+          phase2Active: 3,
+          phase2Waiting: 6,
+        }}
+        canInspect={false}
+      />,
+    );
+
+    expect(screen.queryByText(/alertes? active/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/quarantaine/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/brouillon/i)).not.toBeInTheDocument();
+
+    expect(screen.getByRole('heading', { name: /3 lots en attente atelier/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Ouvrir/i }));
+    expect(onNavigate).toHaveBeenCalledWith('production', { view: 'phase2', module: 'triage' });
+  });
+
+  it('keeps packaging operators focused on packaging tasks without global factory alerts', () => {
+    const onNavigate = vi.fn();
+    render(
+      <HomePage
+        onNavigate={onNavigate}
+        roles={['operateur_conditionnement']}
+        accessibleTabs={['home', 'packaging', 'alerts', 'storage']}
+        metrics={{
+          ...known,
+          activeAlertsCount: 4,
+          quarantinedLots: 3,
+          activePackagingOrders: 2,
+        }}
+        canInspect={false}
+      />,
+    );
+
+    expect(screen.queryByText(/alertes? active/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/quarantaine/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /2/ })).toBeInTheDocument();
   });
 });

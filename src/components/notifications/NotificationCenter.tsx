@@ -101,7 +101,7 @@ const NotificationItem = ({ notification, onSelect, onMarkRead, locale }: Notifi
           <button
             type="button"
             aria-label="Marquer comme lu"
-            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             onClick={(e) => { e.stopPropagation(); onMarkRead(notification.id); }}
           >
             <Check className="h-3.5 w-3.5" />
@@ -173,7 +173,7 @@ const NotificationDetailView = ({
           type="button"
           onClick={onBack}
           aria-label="Retour à la liste"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/80 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/80 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
@@ -268,7 +268,7 @@ const NotificationDetailView = ({
             disabled={isMarkingRead}
             className={cn(
               'flex w-full items-center justify-center gap-2 rounded-xl border border-border/60',
-              'h-8 text-[12px] font-medium text-muted-foreground',
+              'min-h-11 text-[12px] font-medium text-muted-foreground',
               'transition-colors hover:bg-muted/50 hover:text-foreground',
               'disabled:cursor-not-allowed disabled:opacity-50',
             )}
@@ -280,7 +280,7 @@ const NotificationDetailView = ({
 
         <Button
           size="sm"
-          className="h-9 w-full text-[12.5px] font-semibold"
+          className="min-h-11 w-full text-[12.5px] font-semibold"
           onClick={onNavigate}
         >
           {isExternal
@@ -430,7 +430,7 @@ export const NotificationCenter = () => {
                     type="button"
                     onClick={handleMarkAllRead}
                     disabled={markAllRead.isPending || Boolean(summary.error) || notificationSource.isFetching}
-                    className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+                    className="flex min-h-11 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
                   >
                     <CheckCheck className="h-3.5 w-3.5" />
                     Tout lire
@@ -440,7 +440,7 @@ export const NotificationCenter = () => {
                   type="button"
                   aria-label="Fermer"
                   onClick={() => setOpen(false)}
-                  className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <X className="h-4 w-4" />
                 </button>

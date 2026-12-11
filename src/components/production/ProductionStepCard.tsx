@@ -40,11 +40,12 @@ const STEP_BADGE: Record<ProductionStepStatus, string> = {
 };
 
 export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepCardProps) => {
-  const { roles } = useAuthContext();
+  const { roles, profile, user } = useAuthContext();
   const canEdit = canWrite(roles, 'productionStep');
   const { t, i18n } = useTranslation();
   const { stepStatusLabels } = useProductionConfig();
-  const [operatorName, setOperatorName] = useState(step.operator_name || '');
+  const defaultOperator = profile?.full_name?.trim() || user?.email?.split('@')[0] || '';
+  const [operatorName, setOperatorName] = useState(step.operator_name || defaultOperator);
   const [outputQuantity, setOutputQuantity] = useState(step.output_quantity?.toString() || '');
   const [wasteQuantity, setWasteQuantity] = useState(step.waste_quantity?.toString() || '0');
   const [notes, setNotes] = useState(step.notes || '');
@@ -53,11 +54,11 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
   const { data: existingChecks = [] } = useQualityChecks(step.id);
 
   useEffect(() => {
-    setOperatorName(step.operator_name || '');
+    setOperatorName(step.operator_name || defaultOperator);
     setOutputQuantity(step.output_quantity?.toString() || '');
     setWasteQuantity(step.waste_quantity?.toString() || '0');
     setNotes(step.notes || '');
-  }, [step.id, step.operator_name, step.output_quantity, step.waste_quantity, step.notes]);
+  }, [defaultOperator, step.id, step.operator_name, step.output_quantity, step.waste_quantity, step.notes]);
 
   const getDateLocale = () => {
     switch (i18n.language) {
@@ -98,7 +99,10 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
   const isCompleted = step.status === 'completed';
   const isFailed = step.status === 'failed';
   const isSkipped = step.status === 'skipped';
-  const requiresQualityCheck = step.step_definition?.requires_quality_check;
+  const stepTitle = step.step_definition?.name || step.name || `Étape ${step.sequence_order}`;
+  const requiresQualityCheck = Boolean(
+    step.step_definition?.requires_quality_check ?? step.requires_quality_check,
+  );
 
   const previousStepsBlocking = allSteps
     ? allSteps.some((candidate) => candidate.sequence_order < step.sequence_order && candidate.status !== 'completed' && candidate.status !== 'skipped')
@@ -144,7 +148,7 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
           <div className="flex flex-wrap items-center gap-2">
             <span className="w-5 text-center text-sm text-muted-foreground">{step.sequence_order}</span>
             <CardTitle className="text-sm font-semibold text-foreground">
-              {step.step_definition?.name || `Étape ${step.sequence_order}`}
+              {stepTitle}
             </CardTitle>
             <Badge className={cn('rounded-full border px-2 py-0.5 text-xs font-semibold', STEP_BADGE[step.status])}>
               {stepStatusLabels[step.status]}
@@ -197,7 +201,7 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
                     value={operatorName}
                     onChange={(event) => setOperatorName(event.target.value)}
                     placeholder={t('production.operatorName')}
-                    className="bg-background"
+                    className="h-11 bg-background"
                   />
                 </div>
 
@@ -208,10 +212,11 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
                   </Label>
                   <Input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     value={outputQuantity}
                     onChange={(event) => setOutputQuantity(event.target.value)}
-                    className="bg-background"
+                    className="h-11 bg-background tabular-nums"
                   />
                 </div>
 
@@ -221,11 +226,12 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
                   </Label>
                   <Input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0"
                     value={wasteQuantity}
                     onChange={(event) => setWasteQuantity(event.target.value)}
-                    className="bg-background"
+                    className="h-11 bg-background tabular-nums"
                   />
                 </div>
 
@@ -261,10 +267,9 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
             <div className="flex flex-wrap gap-2">
               {isPending && isActive && (
                 <Button
-                  size="sm"
                   onClick={() => handleStatusChange('in_progress')}
                   disabled={!canEdit || (updateStep.isPending || previousStepsBlocking)}
-                  className="rounded-lg"
+                  className="min-h-11 rounded-lg px-4"
                   title={previousStepsBlocking ? t('production.previousStepsRequired', 'Les étapes précédentes doivent être terminées') : undefined}
                 >
                   {updateStep.isPending ? (
@@ -279,11 +284,10 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
               {isInProgress && (
                 <>
                   <Button
-                    size="sm"
                     variant="outline"
                     onClick={handleSaveData}
                     disabled={!canEdit || (updateStep.isPending || !hasFormChanges)}
-                    className="rounded-lg"
+                    className="min-h-11 rounded-lg px-4"
                   >
                     {updateStep.isPending ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : null}
                     {t('common.save')}
@@ -291,10 +295,9 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
 
                   {requiresQualityCheck && (
                     <Button
-                      size="sm"
                       variant="secondary"
                       onClick={() => setShowQualityCheck(true)}
-                      className="rounded-lg"
+                      className="min-h-11 rounded-lg px-4"
                     >
                       <ClipboardCheck className="me-2 h-4 w-4" />
                       {t('production.qualityCheck')}
@@ -303,10 +306,9 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
                   )}
 
                   <Button
-                    size="sm"
                     onClick={() => handleStatusChange('completed')}
                     disabled={!canEdit || (updateStep.isPending || !canComplete)}
-                    className="rounded-lg bg-emerald-600 hover:bg-emerald-700"
+                    className="min-h-11 rounded-lg bg-emerald-600 px-4 hover:bg-emerald-700"
                     title={!canComplete ? t('production.qualityCheckRequired', 'Contrôle qualité requis avant de terminer') : undefined}
                   >
                     {updateStep.isPending ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : <CheckCircle className="me-2 h-4 w-4" />}
@@ -314,23 +316,21 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
                   </Button>
 
                   <Button
-                    size="sm"
                     variant="destructive"
                     onClick={() => handleStatusChange('failed')}
                     disabled={!canEdit || (updateStep.isPending)}
-                    className="rounded-lg"
+                    className="min-h-11 rounded-lg px-4"
                   >
                     {updateStep.isPending ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : <XCircle className="me-2 h-4 w-4" />}
                     {t('production.fail')}
                   </Button>
 
-                  {!step.step_definition?.requires_quality_check && (
+                  {!requiresQualityCheck && (
                     <Button
-                      size="sm"
                       variant="outline"
                       onClick={() => handleStatusChange('skipped')}
                       disabled={!canEdit || (updateStep.isPending || previousStepsBlocking)}
-                      className="rounded-lg"
+                      className="min-h-11 rounded-lg px-4"
                     >
                       {updateStep.isPending ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : <SkipForward className="me-2 h-4 w-4" />}
                       {t('production.skip')}
@@ -347,7 +347,7 @@ export const ProductionStepCard = ({ step, isActive, allSteps }: ProductionStepC
         open={showQualityCheck}
         onOpenChange={setShowQualityCheck}
         stepId={step.id}
-        stepName={step.step_definition?.name || ''}
+        stepName={stepTitle}
       />
     </>
   );

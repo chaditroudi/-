@@ -23,7 +23,8 @@ import { LotJourneyHub } from "./LotJourneyHub";
 import type { AppNavigateFn, AppNavigateOptions } from "@/lib/appNavigate";
 import { getRoleWorkspaceProfile, getShellDensity, type AppTab } from "@/lib/roleAccess";
 import { getDailyAction } from "@/lib/roleLanding";
-import { canWrite } from "@/lib/apiAccess";
+import { canRead, canWrite } from "@/lib/apiAccess";
+import { getOperatorProductionStage } from "@/lib/productionNav";
 import { useSiteSettings } from "@/hooks/useSettings";
 import { ROLE_CONFIG, type ActorRole } from '@/types/roles';
 import { ManagerKpi, StationChips, TaskCard, type Station } from "@/components/shared/task";
@@ -84,12 +85,42 @@ export const HomePage = ({ onNavigate, accessibleTabs, canInspect, metrics, role
 
   // Ranked most urgent first; each row jumps to the exact screen. Only known, positive counts become tasks.
   const tasks = useMemo<QueueTask[]>(() => {
+    const hasRoles = roles.length > 0;
+    const isReceptionLead =
+      !hasRoles ||
+      roles.some((r) =>
+        ['operateur_reception', 'chef_reception', 'responsable_reception'].includes(r),
+      );
+    const canSeeAlertsTask =
+      !hasRoles ||
+      !floor ||
+      canRead(roles, 'receptionAlerts') ||
+      canRead(roles, 'stockLots');
+    const canSeeQuarantineTask =
+      !hasRoles ||
+      canInspect ||
+      canWrite(roles, 'receptionQc') ||
+      canWrite(roles, 'storageZoneManage');
+    const operatorStage = getOperatorProductionStage(roles);
+    const workshopOptions: AppNavigateOptions = operatorStage
+      ? { view: 'phase2', module: operatorStage }
+      : { view: 'phase2', module: 'pipeline' };
+    const workshopCount = operatorStage
+      ? (metrics.phase2Active ?? metrics.phase2Waiting ?? 0)
+      : (metrics.phase2Waiting ?? 0);
+
     const items: Array<QueueTask | null> = [
-      { key: "alerts", count: metrics.activeAlertsCount ?? 0, tab: "alerts", icon: AlertTriangle, tone: "bg-destructive text-destructive-foreground" },
+      canSeeAlertsTask
+        ? { key: "alerts", count: metrics.activeAlertsCount ?? 0, tab: "alerts", icon: AlertTriangle, tone: "bg-destructive text-destructive-foreground" }
+        : null,
       canInspect ? { key: "qc", count: metrics.qualityLots ?? 0, tab: "receptions", options: { view: "qc" }, icon: ShieldCheck, tone: "bg-warning text-warning-foreground" } : null,
-      canWrite(roles, "receptionCreate") ? { key: "drafts", count: metrics.draftReceptions ?? 0, tab: "receptions", options: { view: "pending" }, icon: Truck, tone: "bg-primary text-primary-foreground" } : null,
-      { key: "quarantine", count: metrics.quarantinedLots ?? 0, tab: "storage", options: { focus: "quarantine" }, icon: Warehouse, tone: "bg-warning text-warning-foreground" },
-      { key: "workshop", count: metrics.phase2Waiting ?? 0, tab: "production", options: { view: "phase2", module: "pipeline" }, icon: Factory, tone: "bg-info text-info-foreground" },
+      canWrite(roles, "receptionCreate") && isReceptionLead
+        ? { key: "drafts", count: metrics.draftReceptions ?? 0, tab: "receptions", options: { view: "pending" }, icon: Truck, tone: "bg-primary text-primary-foreground" }
+        : null,
+      canSeeQuarantineTask
+        ? { key: "quarantine", count: metrics.quarantinedLots ?? 0, tab: "storage", options: { focus: "quarantine" }, icon: Warehouse, tone: "bg-warning text-warning-foreground" }
+        : null,
+      { key: "workshop", count: workshopCount, tab: "production", options: workshopOptions, icon: Factory, tone: "bg-info text-info-foreground" },
       { key: "packaging", count: floor ? metrics.activePackagingOrders ?? 0 : 0, tab: "packaging", icon: PackageCheck, tone: "bg-info text-info-foreground" },
       { key: "shipments", count: metrics.pendingShipments ?? 0, tab: "logistics", options: { view: "shipments" }, icon: Ship, tone: "bg-info text-info-foreground" },
     ];

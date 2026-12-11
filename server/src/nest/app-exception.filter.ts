@@ -14,21 +14,41 @@ export class AppExceptionFilter implements ExceptionFilter {
       return;
     }
 
-    // Les HttpException NestJS (404 route inconnue, 400 validation…) gardent
-    // leur statut au lieu d'être aplaties en 500.
+    // Les HttpException NestJS (404 route inconnue, 400 validation…) ainsi que
+    // les erreurs Express/body-parser (400 request aborted, 413 payload too large)
+    // gardent leur statut HTTP au lieu d'être aplaties en 500.
+    const rawHttpStatus = Number(
+      (error as { statusCode?: unknown; status?: unknown } | null)?.statusCode ??
+      (error as { status?: unknown } | null)?.status,
+    );
     const statusCode = error instanceof AppError
       ? error.statusCode
       : error instanceof HttpException
         ? error.getStatus()
-        : 500;
+        : Number.isInteger(rawHttpStatus) && rawHttpStatus >= 400 && rawHttpStatus <= 599
+          ? rawHttpStatus
+          : 500;
+    const isClientAbort = (error as { type?: unknown } | null)?.type === "request.aborted";
     const code = error instanceof AppError
       ? error.code
       : error instanceof HttpException
         ? error.constructor.name.replace(/Exception$/, "").replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase()
-        : "INTERNAL_SERVER_ERROR";
+        : isClientAbort
+          ? "REQUEST_ABORTED"
+          : statusCode === 413
+            ? "PAYLOAD_TOO_LARGE"
+            : statusCode < 500
+              ? "BAD_REQUEST"
+              : "INTERNAL_SERVER_ERROR";
     const message = error instanceof AppError || error instanceof HttpException
       ? error.message
-      : "Unexpected server error.";
+      : isClientAbort
+        ? "Request was aborted before completion."
+        : statusCode === 413
+          ? "Request payload is too large."
+          : statusCode < 500
+            ? (error instanceof Error ? error.message : "Bad request.")
+            : "Unexpected server error.";
 
     if (statusCode >= 500) {
       console.error(

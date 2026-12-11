@@ -12,6 +12,7 @@ import { Loader2, ShieldCheck, Printer, Layers } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { SummaryStrip } from '@/components/shared/SummaryStrip';
+import { cn } from '@/lib/utils';
 
 const STATUS_STYLE: Record<PaletteStatus, string> = {
   EN_COURS: 'bg-slate-100 text-slate-600',
@@ -25,13 +26,16 @@ const STATUS_LABELS: Record<PaletteStatus, string> = {
   EXPEDIE:  'Expédiée',
 };
 
-export function PalettePanel({ currentUser = 'Utilisateur' }: { currentUser?: string }) {
+export function PalettePanel({ currentUser = 'Utilisateur', floorMode = false }: {
+  currentUser?: string;
+  floorMode?: boolean;
+}) {
   const { data: palettes = [], isLoading } = useAllPackagingPalettes();
   const { data: orders = [] } = usePackagingOrders();
   const { data: boms = [] } = usePackagingBOMs();
   const sealPalette = useSealPalette();
 
-  const [statusFilter, setStatusFilter] = useState<PaletteStatus | 'TOUS'>('TOUS');
+  const [statusFilter, setStatusFilter] = useState<PaletteStatus | 'TOUS'>(floorMode ? 'EN_COURS' : 'TOUS');
   const [sealingPalette, setSealingPalette] = useState<PackagingPalette | null>(null);
   const [sealForm, setSealForm] = useState({ seal_number: '', sealed_by: currentUser });
 
@@ -42,24 +46,29 @@ export function PalettePanel({ currentUser = 'Utilisateur' }: { currentUser?: st
   const today = format(new Date(), 'yyyy-MM-dd');
   const todayPalettes = palettes.filter((p) => p.created_at.startsWith(today));
   const sealedToday = palettes.filter((p) => p.status === 'SCELLE' && p.sealed_at?.startsWith(today)).length;
+  const filterOptions: Array<PaletteStatus | 'TOUS'> = floorMode
+    ? ['EN_COURS', 'SCELLE', 'TOUS']
+    : ['TOUS', 'EN_COURS', 'SCELLE', 'EXPEDIE'];
 
   return (
     <div className="space-y-4">
-      <SummaryStrip items={[
-        { label: 'En cours', value: palettes.filter((p) => p.status === 'EN_COURS').length },
-        { label: "Scellées aujourd'hui", value: sealedToday },
-        { label: "Créées aujourd'hui", value: todayPalettes.length },
-        { label: 'Expédiées', value: palettes.filter((p) => p.status === 'EXPEDIE').length },
-      ]} />
+      {!floorMode && (
+        <SummaryStrip items={[
+          { label: 'En cours', value: palettes.filter((p) => p.status === 'EN_COURS').length },
+          { label: "Scellées aujourd'hui", value: sealedToday },
+          { label: "Créées aujourd'hui", value: todayPalettes.length },
+          { label: 'Expédiées', value: palettes.filter((p) => p.status === 'EXPEDIE').length },
+        ]} />
+      )}
 
       {/* Filter */}
       <div className="flex gap-2 flex-wrap">
-        {(['TOUS', 'EN_COURS', 'SCELLE', 'EXPEDIE'] as const).map((s) => (
+        {filterOptions.map((s) => (
           <Button
             key={s}
-            size="sm"
+            size={floorMode ? 'lg' : 'sm'}
             variant={statusFilter === s ? 'default' : 'outline'}
-            className="h-9 text-xs"
+            className={cn(floorMode ? 'min-h-12 text-sm font-semibold' : 'h-9 text-xs')}
             onClick={() => setStatusFilter(s)}
           >
             {s === 'TOUS' ? `Toutes (${palettes.length})` : `${STATUS_LABELS[s as PaletteStatus]} (${palettes.filter((p) => p.status === s).length})`}
@@ -78,15 +87,21 @@ export function PalettePanel({ currentUser = 'Utilisateur' }: { currentUser?: st
           </CardContent>
         </Card>
       ) : (
-        <div className="rounded-lg border bg-card divide-y">
+        <div className={cn(floorMode ? 'space-y-3' : 'rounded-lg border bg-card divide-y')}>
           {visible.map((pal) => {
             const order = orders.find((o) => o.id === pal.order_id);
             const bom   = boms.find((b) => b.id === pal.bom_id);
             return (
-              <div key={pal.id} className="flex items-center gap-3 px-4 py-3">
+              <div
+                key={pal.id}
+                className={cn(
+                  'flex items-center gap-3',
+                  floorMode ? 'flex-col items-stretch sm:flex-row sm:items-center rounded-2xl border bg-card p-4 shadow-sm' : 'px-4 py-3',
+                )}
+              >
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono font-semibold text-sm">{pal.palette_number}</span>
+                    <span className={cn('font-mono font-semibold', floorMode ? 'text-base' : 'text-sm')}>{pal.palette_number}</span>
                     <Badge className={`text-xs px-1.5 ${STATUS_STYLE[pal.status]}`}>
                       {STATUS_LABELS[pal.status]}
                     </Badge>
@@ -94,11 +109,11 @@ export function PalettePanel({ currentUser = 'Utilisateur' }: { currentUser?: st
                       <Badge variant="outline" className="text-xs px-1">{order.order_number}</Badge>
                     )}
                   </div>
-                  <div className="text-xs text-muted-foreground mt-0.5 flex gap-3 flex-wrap">
+                  <div className="text-xs text-muted-foreground mt-1 flex gap-3 flex-wrap">
                     <span>{pal.box_count} boîtes</span>
                     <span>Brut: {pal.gross_weight_kg} kg</span>
                     <span>Net: {pal.net_weight_kg} kg</span>
-                    {bom && <span>{bom.name}</span>}
+                    {!floorMode && bom && <span>{bom.name}</span>}
                     <span>{format(new Date(pal.created_at), 'dd/MM HH:mm', { locale: fr })}</span>
                     {pal.sealed_at && (
                       <span>Scellée: {format(new Date(pal.sealed_at), 'dd/MM HH:mm', { locale: fr })}</span>
@@ -108,29 +123,29 @@ export function PalettePanel({ currentUser = 'Utilisateur' }: { currentUser?: st
                     )}
                   </div>
                 </div>
-                <div className="flex gap-1 shrink-0">
+                <div className="flex gap-2 shrink-0">
                   {pal.status === 'EN_COURS' && (
                     <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-9 px-2 text-xs"
+                      size={floorMode ? 'xl' : 'sm'}
+                      variant={floorMode ? 'default' : 'outline'}
+                      className={cn(floorMode ? 'w-full sm:w-auto' : 'h-9 px-2 text-xs')}
                       onClick={() => {
                         setSealingPalette(pal);
                         setSealForm({ seal_number: '', sealed_by: currentUser });
                       }}
                     >
-                      <ShieldCheck className="h-3 w-3 me-1" />
+                      <ShieldCheck className={cn(floorMode ? 'h-5 w-5 me-1.5' : 'h-3 w-3 me-1')} />
                       Sceller
                     </Button>
                   )}
                   {pal.status === 'SCELLE' && order && bom && (
                     <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-9 px-2 text-xs"
+                      size={floorMode ? 'lg' : 'sm'}
+                      variant={floorMode ? 'outline' : 'ghost'}
+                      className={cn(floorMode ? 'w-full sm:w-auto min-h-12' : 'h-9 px-2 text-xs')}
                       onClick={() => printPaletteLabel(pal, order, bom)}
                     >
-                      <Printer className="h-3 w-3 me-1" />
+                      <Printer className={cn(floorMode ? 'h-4 w-4 me-1.5' : 'h-3 w-3 me-1')} />
                       Étiquette
                     </Button>
                   )}
@@ -149,8 +164,9 @@ export function PalettePanel({ currentUser = 'Utilisateur' }: { currentUser?: st
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1">
-              <Label className="text-xs">N° sceau / film étirable *</Label>
+              <Label className="text-sm">N° sceau / film étirable *</Label>
               <Input
+                className="h-12 text-base"
                 value={sealForm.seal_number}
                 onChange={(e) => setSealForm((p) => ({ ...p, seal_number: e.target.value }))}
                 placeholder="SC-20260608-001"
@@ -158,8 +174,9 @@ export function PalettePanel({ currentUser = 'Utilisateur' }: { currentUser?: st
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Scellé par</Label>
+              <Label className="text-sm">Scellé par</Label>
               <Input
+                className="h-12 text-base"
                 value={sealForm.sealed_by}
                 onChange={(e) => setSealForm((p) => ({ ...p, sealed_by: e.target.value }))}
               />
@@ -168,10 +185,11 @@ export function PalettePanel({ currentUser = 'Utilisateur' }: { currentUser?: st
               Un code SSCC GS1-18 sera généré automatiquement.
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setSealingPalette(null)}>Annuler</Button>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" className="min-h-12" onClick={() => setSealingPalette(null)}>Annuler</Button>
             <Button
-              className="bg-green-600 hover:bg-green-700 text-white"
+              size="lg"
+              className="min-h-12 bg-green-600 hover:bg-green-700 text-white"
               onClick={async () => {
                 if (!sealingPalette) return;
                 await sealPalette.mutateAsync({

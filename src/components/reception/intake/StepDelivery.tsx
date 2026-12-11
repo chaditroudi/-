@@ -130,12 +130,12 @@ export const StepDelivery = ({ draft, update, policy, varieties, lastDelivery, s
             {lastDelivery?.vehicle_number && !draft.vehicle_number && (
               <Button
                 type="button"
-                variant="link"
+                variant="outline"
                 size="sm"
-                className="h-auto p-0 text-xs"
+                className="mt-2 min-h-11 px-3 text-xs font-medium"
                 onClick={() => update({ vehicle_number: lastDelivery.vehicle_number ?? '', driver_name: draft.driver_name || lastDelivery.driver_name || '' })}
               >
-                <Truck className="me-1 h-3 w-3" />
+                <Truck className="me-1.5 h-3.5 w-3.5" />
                 {t('intake.delivery.reuse', { plate: lastDelivery.vehicle_number })}
               </Button>
             )}
@@ -204,10 +204,37 @@ export const StepDelivery = ({ draft, update, policy, varieties, lastDelivery, s
             <Input value={draft.origin_oasis} onChange={(event) => update({ origin_oasis: event.target.value })} />
           </Field>
           <Field label={t('intake.delivery.harvestDate')}>
-            <Input type="date" value={draft.harvest_date} onChange={(event) => update({ harvest_date: event.target.value })} />
+            <div className="flex items-center gap-2">
+              <Input type="date" className="min-h-11 flex-1" value={draft.harvest_date} onChange={(event) => update({ harvest_date: event.target.value })} />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11 shrink-0 px-3 text-xs"
+                onClick={() => update({ harvest_date: new Date().toISOString().slice(0, 10) })}
+              >
+                {t('common.today', { defaultValue: "Aujourd'hui" })}
+              </Button>
+            </div>
           </Field>
           <Field label={t('intake.delivery.departure')}>
-            <Input type="time" value={draft.departure_time} onChange={(event) => update({ departure_time: event.target.value })} />
+            <div className="flex items-center gap-2">
+              <Input type="time" className="min-h-11 flex-1" value={draft.departure_time} onChange={(event) => update({ departure_time: event.target.value })} />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11 shrink-0 px-3 text-xs"
+                onClick={() => {
+                  const now = new Date();
+                  const hh = String(now.getHours()).padStart(2, '0');
+                  const mm = String(now.getMinutes()).padStart(2, '0');
+                  update({ departure_time: `${hh}:${mm}` });
+                }}
+              >
+                {t('common.now', { defaultValue: 'Maintenant' })}
+              </Button>
+            </div>
           </Field>
           <Field label={t('intake.delivery.presentation')}>
             <Select value={draft.presentation} onValueChange={(presentation) => update({ presentation })}>

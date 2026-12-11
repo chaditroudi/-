@@ -18,7 +18,7 @@ export const UI_LANGUAGES: readonly UiLanguageInfo[] = [
   { code: 'fr', label: 'Français', short: 'FR', dir: 'ltr', intl: 'fr-FR', reviewed: true },
   { code: 'en', label: 'English', short: 'EN', dir: 'ltr', intl: 'en-GB', reviewed: true },
   { code: 'ar', label: 'العربية الفصحى', short: 'ع', dir: 'rtl', intl: 'ar-TN-u-nu-latn', reviewed: true },
-  { code: 'ar-TN', label: 'تونسي', short: 'تو', dir: 'rtl', intl: 'ar-TN-u-nu-latn', reviewed: false },
+  { code: 'ar-TN', label: 'تونسي (دارجة)', short: 'تو', dir: 'rtl', intl: 'ar-TN-u-nu-latn', reviewed: true },
   { code: 'ar-IQ', label: 'عراقي', short: 'عر', dir: 'rtl', intl: 'ar-IQ-u-nu-latn', reviewed: false },
   { code: 'ar-SY', label: 'شامي', short: 'شا', dir: 'rtl', intl: 'ar-SY-u-nu-latn', reviewed: false },
 ];

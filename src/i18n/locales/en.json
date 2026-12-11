@@ -980,6 +980,65 @@
       "cold": "Cold Storage",
       "frozen": "Frozen",
       "controlled": "Controlled Atmosphere"
+    },
+    "moveLot": "Move a lot",
+    "lotsWhat": "stock lots",
+    "unplacedLots_one": "{{count}} released lot without a zone",
+    "unplacedLots_other": "{{count}} released lots without a zone",
+    "unplacedHint": "These lots passed QC but are not yet assigned to a storage location.",
+    "assignLots": "Assign lots",
+    "rawOverdue_one": "{{count}} reception in raw storage for over 48h",
+    "rawOverdue_other": "{{count}} receptions in raw storage for over 48h",
+    "rawOverdueHint": "Assign to fumigation as soon as possible (rule RG-S10)",
+    "dlcAlert_one": "{{count}} expiry alert:",
+    "dlcAlert_other": "{{count}} expiry alerts:",
+    "moreAlerts": "+{{count}} more",
+    "tabs": {
+      "lotsToStore": "Lots to store",
+      "movements": "Movements",
+      "zones": "Zones",
+      "dashboard": "Overview",
+      "lotsInStock": "Stock lots",
+      "zonesAndLocations": "Zones & locations",
+      "conditions": "Conditions",
+      "manage": "Management"
+    },
+    "lotsTab": {
+      "searchPlaceholder": "Search a lot, variety, zone…",
+      "filterAll": "All",
+      "filterAvailable": "Available",
+      "filterQuarantine": "In quarantine",
+      "filterRejected": "Rejected",
+      "filterUnassigned": "Unassigned",
+      "count_one": "{{count}} lot",
+      "count_other": "{{count}} lots",
+      "filterSuffix": " · filter: {{label}}",
+      "loading": "Loading lots…",
+      "empty": "No matching lot",
+      "traceTitle": "View lot traceability",
+      "cols": {
+        "internalLot": "Internal lot",
+        "supplierLot": "Supplier lot",
+        "variety": "Variety",
+        "qty": "Qty",
+        "zone": "Storage zone",
+        "status": "Status",
+        "entryDate": "Entry date"
+      },
+      "actions": {
+        "move": "Move",
+        "assign": "Assign",
+        "isolate": "Isolate"
+      },
+      "statusShort": {
+        "STOCK_LIBERE": "Released",
+        "EN_QUARANTAINE": "Quarantine",
+        "STOCK_REJETE": "Rejected",
+        "NON_STOCKE": "Unassigned"
+      },
+      "pageRange": "{{from}} to {{to}} of {{total}}",
+      "prev": "Previous",
+      "next": "Next"
     }
   },
   "audit": {
@@ -1154,7 +1213,13 @@
     "readyLots_other": "{{count}} released lots ready for cleaning",
     "quantity": "Quantity",
     "balanceOk": "Balance is right: input = output + waste.",
-    "balanceGap": "Balance gap: {{gap}} kg (input − output − waste). The server refuses a wrong balance."
+    "balanceGap": "Balance gap: {{gap}} kg (input − output − waste). The server refuses a wrong balance.",
+    "outputExceedsInput": "Output weight cannot exceed input weight.",
+    "negativeWeightError": "Enter positive weights (waste ≥ 0).",
+    "availableLotWeight": "Source lot: {{qty}} kg available",
+    "fullLot": "100% ({{qty}} kg)",
+    "halfLot": "50% ({{qty}} kg)",
+    "autoWasteHint": "Auto-calculated: input − output"
   },
   "task": {
     "status": {
@@ -1428,6 +1493,7 @@
   "receptionList": {
     "title": "Reception",
     "subtitle": "Today's deliveries, entries in progress and quality control.",
+    "subtitleQc": "Received lots awaiting inspection and completed decisions.",
     "loadError": "Could not load receptions. Check the connection and try again.",
     "loading": "Loading…",
     "head": {
@@ -1491,6 +1557,10 @@
       "registryShort": "History",
       "qc": "QC check",
       "qcShort": "QC",
+      "qcInspect": "To inspect",
+      "qcInspectShort": "To inspect",
+      "qcDone": "Completed",
+      "qcDoneShort": "Completed",
       "bra": "Purchase receipts",
       "braShort": "BRA",
       "alerts": "Alerts",
@@ -2263,6 +2333,11 @@
     }
   },
   "hubs": {
+    "trackLot": "Track a lot",
+    "trackBtn": "Track",
+    "lotPlaceholder": "Lot no.",
+    "lotsInProgress": "{{count}} in progress",
+    "lotsBroken": "{{count}} broken",
     "today": "Today",
     "filiere": "Production chain",
     "bureau": "Office",
@@ -2312,5 +2387,23 @@
     "refresh": "Refresh data",
     "auditLog": "Audit log",
     "otherDevices": "Your other devices will be signed out."
+  },
+  "dataState": {
+    "loading": "Loading: {{what}}…",
+    "retry": "Retry",
+    "sessionTitle": "Session expired",
+    "sessionDetail": "Sign in again to continue your work.",
+    "notFoundTitle": "Item not found",
+    "notFoundDetail": "The server cannot find {{what}}. Check the link or go back to the list.",
+    "restrictedTitle": "Restricted access",
+    "restrictedDetail": "Your role does not cover {{what}}. Your supervisor can request this access.",
+    "offlineTitle": "Offline",
+    "offlineDetail": "Connection unavailable. Cannot display {{what}}: try again once reconnected.",
+    "errorTitle": "Data unavailable",
+    "errorDetail": "The server could not provide {{what}}. This is not an empty list.",
+    "emptyDefault": "No results for {{what}}.",
+    "staleOnlineTitle": "Update failed",
+    "staleDetail": "Data from {{time}}, may be outdated.",
+    "staleDetailNoDate": "This data may be outdated."
   }
 }

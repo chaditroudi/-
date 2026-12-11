@@ -31,6 +31,15 @@ import { Plus, Loader2, Pause, Play, CheckSquare, Package, Printer } from 'lucid
 import { fr } from 'date-fns/locale';
 import { SummaryStrip } from '@/components/shared/SummaryStrip';
 
+const roundTriageKg = (value: number) => Math.round(value * 100) / 100;
+
+const GRADE_LABEL_CLASSES = {
+  extra: 'text-emerald-700',
+  cat1: 'text-blue-700',
+  cat2: 'text-amber-700',
+  reject: 'text-red-700',
+} as const;
+
 const STATUS_STYLE = {
   EN_COURS: 'bg-amber-100 text-amber-700',
   PAUSE: 'bg-gray-100 text-gray-700',
@@ -91,23 +100,71 @@ export function TriagePanel({ currentUser = 'Utilisateur' }: { currentUser?: str
   });
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
+  const closeSessionObj = sessions.find((s) => s.id === closeSessionId) ?? null;
+
+  const parsePositiveNumber = (raw: string) => {
+    const n = Number(raw);
+    return raw.trim() !== '' && Number.isFinite(n) ? n : null;
+  };
+
+  const createWeightNum = parsePositiveNumber(createForm.parent_weight_kg);
+  const canSubmitCreate =
+    !createSession.isPending &&
+    Boolean(selectedLot || createForm.lot_number.trim()) &&
+    createWeightNum != null &&
+    createWeightNum > 0;
 
   const handleCreate = async () => {
+    const parentWeight = createWeightNum ?? selectedLot?.quantity_total ?? 0;
+    if (!(parentWeight > 0)) return;
     await createSession.mutateAsync({
       line: createForm.line,
       parent_reception_id: selectedLot?.id ?? '',
       parent_lot_number: selectedLot?.reception_number ?? createForm.lot_number,
       variety: selectedLot?.variety ?? null,
-      parent_weight_kg: selectedLot?.quantity_total ?? Number(createForm.parent_weight_kg),
-      worker_count: Number(createForm.worker_count),
+      parent_weight_kg: parentWeight,
+      worker_count: Number(createForm.worker_count) || 1,
       worker_ids: [],
       chef_ligne: createForm.chef_ligne,
       tape_speed: createForm.tape_speed,
       created_by: currentUser,
     });
     setShowCreate(false);
+    setSelectedLot(null);
     setCreateForm({ line: 'L1', lot_number: '', parent_weight_kg: '', worker_count: '6', chef_ligne: currentUser, tape_speed: 'STANDARD' });
   };
+
+  const weightKeys = ['extra', 'cat1', 'cat2', 'reject'] as const;
+  const typedWeightsTotal = roundTriageKg(
+    weightKeys.reduce((sum, key) => sum + (Number(weightsForm[key]) || 0), 0),
+  );
+  const hasNegativeGradeWeight = weightKeys.some((key) => {
+    const raw = weightsForm[key].trim();
+    return raw !== '' && (!Number.isFinite(Number(raw)) || Number(raw) < 0);
+  });
+  const activeWeightRemaining =
+    activeSession && activeSession.parent_weight_kg > 0
+      ? roundTriageKg(activeSession.parent_weight_kg - typedWeightsTotal)
+      : null;
+
+  const closeSortedTotal = closeSessionObj
+    ? roundTriageKg(
+        closeSessionObj.weight_extra_kg +
+          closeSessionObj.weight_cat1_kg +
+          closeSessionObj.weight_cat2_kg +
+          closeSessionObj.weight_reject_kg,
+      )
+    : 0;
+  const closeSuggestedWaste =
+    closeSessionObj && closeSessionObj.parent_weight_kg > 0
+      ? Math.max(0, roundTriageKg(closeSessionObj.parent_weight_kg - closeSortedTotal))
+      : 0;
+  const closeWasteNum = closeWasteKg.trim() === '' ? 0 : Number(closeWasteKg);
+  const closeHasNegativeWaste = closeWasteKg.trim() !== '' && (!Number.isFinite(closeWasteNum) || closeWasteNum < 0);
+  const closeBalanceGap =
+    closeSessionObj && closeSessionObj.parent_weight_kg > 0 && Number.isFinite(closeWasteNum)
+      ? roundTriageKg(closeSessionObj.parent_weight_kg - closeSortedTotal - closeWasteNum)
+      : null;
 
   const handleUpdateWeights = async () => {
     if (!activeSession) return;
@@ -149,10 +206,10 @@ export function TriagePanel({ currentUser = 'Utilisateur' }: { currentUser?: str
       {/* Active sessions */}
       <Card>
         <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-sm">Sessions actives ({active.length})</CardTitle>
-            <Button size="sm" onClick={() => setShowCreate(true)}>
-              <Plus className="h-4 w-4 me-1.5" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-base font-semibold">Sessions actives ({active.length})</CardTitle>
+            <Button size="lg" className="min-h-12 font-semibold" onClick={() => setShowCreate(true)}>
+              <Plus className="h-5 w-5 me-1.5" />
               Démarrer session
             </Button>
           </div>
@@ -180,8 +237,15 @@ export function TriagePanel({ currentUser = 'Utilisateur' }: { currentUser?: str
                   onPauseResume={() => pauseResume.mutate({ id: s.id, action: s.status === 'EN_COURS' ? 'PAUSE' : 'RESUME' })}
                   onQC={() => { setQcSessionId(s.id); setQcForm(p => ({ ...p, inspector: currentUser })); }}
                   onClose={() => {
+                    const sortedTotal = roundTriageKg(
+                      s.weight_extra_kg + s.weight_cat1_kg + s.weight_cat2_kg + s.weight_reject_kg,
+                    );
+                    const suggestedWaste =
+                      s.parent_weight_kg > 0
+                        ? Math.max(0, roundTriageKg(s.parent_weight_kg - sortedTotal))
+                        : 0;
                     setCloseSessionId(s.id);
-                    setCloseWasteKg('');
+                    setCloseWasteKg(String(suggestedWaste));
                   }}
                   onLabels={() => setLabelSession(s)}
                 />
@@ -252,12 +316,19 @@ export function TriagePanel({ currentUser = 'Utilisateur' }: { currentUser?: str
               <Label className="text-xs">Lot parent</Label>
               <LotSelector
                 value={selectedLot?.id ?? null}
-                onChange={(lot) => setSelectedLot(lot)}
+                onChange={(lot) => {
+                  setSelectedLot(lot);
+                  setCreateForm((p) => ({
+                    ...p,
+                    parent_weight_kg:
+                      lot && lot.quantity_total > 0 ? String(roundTriageKg(lot.quantity_total)) : '',
+                  }));
+                }}
                 placeholder="Sélectionner un lot disponible…"
               />
               {!selectedLot && (
                 <Input
-                  className="mt-1 text-sm h-10"
+                  className="mt-1 text-base h-12"
                   value={createForm.lot_number}
                   onChange={(e) => setCreateForm(p => ({ ...p, lot_number: e.target.value }))}
                   placeholder="Ou saisir N° lot manuellement"
@@ -266,15 +337,72 @@ export function TriagePanel({ currentUser = 'Utilisateur' }: { currentUser?: str
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs">Poids lot (kg)</Label>
-                <Input type="number" value={createForm.parent_weight_kg} onFocus={(e) => e.target.select()} onChange={(e) => setCreateForm(p => ({ ...p, parent_weight_kg: e.target.value }))} />
+              <div className="space-y-1.5">
+                <Label htmlFor="triage-parent-weight" className="text-xs">Poids lot (kg)</Label>
+                <Input
+                  id="triage-parent-weight"
+                  type="number"
+                  min={0}
+                  step="0.1"
+                  inputMode="decimal"
+                  className="h-12 text-lg font-semibold tabular-nums"
+                  value={createForm.parent_weight_kg}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setCreateForm(p => ({ ...p, parent_weight_kg: e.target.value }))}
+                />
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Opérateurs</Label>
-                <Input type="number" min="1" max="12" value={createForm.worker_count} onFocus={(e) => e.target.select()} onChange={(e) => setCreateForm(p => ({ ...p, worker_count: e.target.value }))} />
+              <div className="space-y-1.5">
+                <Label htmlFor="triage-worker-count" className="text-xs">Opérateurs</Label>
+                <Input
+                  id="triage-worker-count"
+                  type="number"
+                  min="1"
+                  max="12"
+                  inputMode="numeric"
+                  className="h-12 text-lg font-semibold tabular-nums"
+                  value={createForm.worker_count}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setCreateForm(p => ({ ...p, worker_count: e.target.value }))}
+                />
               </div>
             </div>
+            {selectedLot && selectedLot.quantity_total > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/20 bg-accent/50 px-3 py-2 text-xs">
+                <span className="font-medium text-foreground">
+                  Stock disponible : {roundTriageKg(selectedLot.quantity_total)} kg
+                </span>
+                <div className="ms-auto flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-10 font-semibold"
+                    onClick={() =>
+                      setCreateForm((p) => ({
+                        ...p,
+                        parent_weight_kg: String(roundTriageKg(selectedLot.quantity_total)),
+                      }))
+                    }
+                  >
+                    100 % lot
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-10 font-semibold"
+                    onClick={() =>
+                      setCreateForm((p) => ({
+                        ...p,
+                        parent_weight_kg: String(roundTriageKg(selectedLot.quantity_total * 0.5)),
+                      }))
+                    }
+                  >
+                    50 % lot
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {/* Tape speed — chip buttons instead of dropdown */}
             <div className="space-y-1">
@@ -289,7 +417,7 @@ export function TriagePanel({ currentUser = 'Utilisateur' }: { currentUser?: str
                     key={value}
                     type="button"
                     onClick={() => setCreateForm(p => ({ ...p, tape_speed: value }))}
-                    className={`flex-1 rounded-xl border-2 py-2 text-xs font-semibold transition-all ${
+                    className={`min-h-11 flex-1 rounded-xl border-2 py-2 text-xs font-semibold transition-all ${
                       createForm.tape_speed === value
                         ? 'border-primary bg-primary text-primary-foreground'
                         : 'border-border text-muted-foreground hover:border-primary/50'
@@ -303,12 +431,12 @@ export function TriagePanel({ currentUser = 'Utilisateur' }: { currentUser?: str
 
             <div className="space-y-1">
               <Label className="text-xs">Chef de ligne</Label>
-              <Input value={createForm.chef_ligne} onChange={(e) => setCreateForm(p => ({ ...p, chef_ligne: e.target.value }))} />
+              <Input className="h-11 text-base" value={createForm.chef_ligne} onChange={(e) => setCreateForm(p => ({ ...p, chef_ligne: e.target.value }))} />
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setShowCreate(false)}>Annuler</Button>
-            <Button onClick={handleCreate} disabled={createSession.isPending || (!selectedLot && !createForm.lot_number)}>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" className="min-h-11" onClick={() => setShowCreate(false)}>Annuler</Button>
+            <Button className="min-h-12 font-semibold" onClick={handleCreate} disabled={!canSubmitCreate}>
               {createSession.isPending && <Loader2 className="h-4 w-4 me-2 animate-spin" />}
               Démarrer session
             </Button>
@@ -325,31 +453,58 @@ export function TriagePanel({ currentUser = 'Utilisateur' }: { currentUser?: str
           {activeSession && (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
-                {([['extra', 'Extra (-EX)', 'emerald'], ['cat1', 'Catégorie I (-C1)', 'blue'], ['cat2', 'Catégorie II (-C2)', 'amber'], ['reject', 'Rejet (-RJ)', 'red']] as const).map(([key, label, color]) => (
+                {([['extra', 'Extra (-EX)'], ['cat1', 'Catégorie I (-C1)'], ['cat2', 'Catégorie II (-C2)'], ['reject', 'Rejet (-RJ)']] as const).map(([key, label]) => (
                   <div key={key} className="space-y-1">
-                    <Label className={`text-xs text-${color}-700`}>{label}</Label>
+                    <Label htmlFor={`triage-weight-${key}`} className={`text-sm font-medium ${GRADE_LABEL_CLASSES[key]}`}>{label} (kg)</Label>
                     <Input
+                      id={`triage-weight-${key}`}
                       type="number"
+                      min={0}
                       step="0.1"
-                      value={weightsForm[key as keyof typeof weightsForm]}
+                      inputMode="decimal"
+                      className="h-14 text-2xl font-semibold tabular-nums"
+                      value={weightsForm[key]}
                       onFocus={(e) => e.target.select()}
                       onChange={(e) => setWeightsForm(p => ({ ...p, [key]: e.target.value }))}
-                      placeholder="0 kg"
+                      placeholder="0"
                     />
                   </div>
                 ))}
               </div>
-              {['extra', 'cat1', 'cat2', 'reject'].some(k => weightsForm[k as keyof typeof weightsForm]) && (
-                <div className="bg-muted/40 rounded p-2 text-xs">
-                  Total trié: <strong>{(['extra', 'cat1', 'cat2', 'reject'] as const).reduce((s, k) => s + (Number(weightsForm[k]) || 0), 0).toFixed(1)} kg</strong>
-                  {activeSession.parent_weight_kg > 0 && ` / ${activeSession.parent_weight_kg} kg lot`}
+              <div className="rounded-xl border bg-muted/40 p-3 text-sm space-y-1">
+                <div>
+                  Total trié : <strong className="tabular-nums">{typedWeightsTotal} kg</strong>
+                  {activeSession.parent_weight_kg > 0 && (
+                    <span className="text-muted-foreground"> / {roundTriageKg(activeSession.parent_weight_kg)} kg lot</span>
+                  )}
                 </div>
+                {activeWeightRemaining != null && (
+                  <div
+                    role={activeWeightRemaining < 0 ? 'alert' : 'status'}
+                    className={
+                      activeWeightRemaining < 0
+                        ? 'font-medium text-destructive'
+                        : 'text-xs text-muted-foreground'
+                    }
+                  >
+                    {activeWeightRemaining < 0
+                      ? `Attention : dépassement de ${Math.abs(activeWeightRemaining)} kg par rapport au lot d'entrée.`
+                      : activeWeightRemaining === 0
+                        ? 'Répartition complète du lot (0 kg restant).'
+                        : `Reste non réparti / pertes potentielles : ${activeWeightRemaining} kg`}
+                  </div>
+                )}
+              </div>
+              {hasNegativeGradeWeight && (
+                <p role="alert" className="text-sm font-medium text-destructive">
+                  Les poids saisis doivent être positifs ou nuls (≥ 0 kg).
+                </p>
               )}
             </div>
           )}
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setActiveSessionId(null)}>Fermer</Button>
-            <Button onClick={handleUpdateWeights} disabled={updateWeights.isPending}>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" className="min-h-11" onClick={() => setActiveSessionId(null)}>Fermer</Button>
+            <Button className="min-h-12 font-semibold" onClick={handleUpdateWeights} disabled={updateWeights.isPending || hasNegativeGradeWeight}>
               {updateWeights.isPending && <Loader2 className="h-4 w-4 me-2 animate-spin" />}
               Enregistrer poids
             </Button>
@@ -394,34 +549,98 @@ export function TriagePanel({ currentUser = 'Utilisateur' }: { currentUser?: str
 
       {/* Close triage — declare unaccounted waste (Wave B) */}
       <Dialog open={!!closeSessionId} onOpenChange={(v) => { if (!v) setCloseSessionId(null); }}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Clôturer triage</DialogTitle>
+            <DialogTitle>Clôturer triage{closeSessionObj ? ` — ${closeSessionObj.session_number}` : ''}</DialogTitle>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">
-            Les grades (Extra / Cat.I / Cat.II / Rejeté) sont déjà comptés. Saisissez ici les
-            <strong> pertes process</strong> non grades (kg), si besoin.
+            Les grades (Extra / Cat.I / Cat.II / Rejeté) sont déjà comptés. Vérifiez les
+            <strong> pertes process</strong> non classées (kg) avant clôture.
           </p>
-          <div className="space-y-1">
-            <Label className="text-xs">Déchets process (kg)</Label>
+          {closeSessionObj && (
+            <dl className="grid grid-cols-3 gap-2 rounded-xl border bg-muted/40 p-3 text-xs">
+              <div>
+                <dt className="text-muted-foreground">Entrée lot</dt>
+                <dd className="font-semibold tabular-nums">{roundTriageKg(closeSessionObj.parent_weight_kg)} kg</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Total trié</dt>
+                <dd className="font-semibold tabular-nums">{closeSortedTotal} kg</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Écart suggéré</dt>
+                <dd className="font-semibold tabular-nums">{closeSuggestedWaste} kg</dd>
+              </div>
+            </dl>
+          )}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="triage-close-waste" className="text-sm font-medium">Déchets process (kg)</Label>
+              <div className="flex gap-1.5">
+                {closeSuggestedWaste > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-9 font-semibold"
+                    onClick={() => setCloseWasteKg(String(closeSuggestedWaste))}
+                  >
+                    Écart ({closeSuggestedWaste} kg)
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-9"
+                  onClick={() => setCloseWasteKg('0')}
+                >
+                  0 kg
+                </Button>
+              </div>
+            </div>
             <Input
+              id="triage-close-waste"
               type="number"
               min={0}
               step="0.1"
+              inputMode="decimal"
+              className="h-14 text-2xl font-semibold tabular-nums"
               value={closeWasteKg}
+              onFocus={(e) => e.target.select()}
               onChange={(e) => setCloseWasteKg(e.target.value)}
               placeholder="0"
             />
+            {closeHasNegativeWaste && (
+              <p role="alert" className="text-sm font-medium text-destructive">
+                Les déchets process doivent être positifs ou nuls (≥ 0 kg).
+              </p>
+            )}
+            {!closeHasNegativeWaste && closeBalanceGap != null && (
+              <p
+                role={Math.abs(closeBalanceGap) > 0.05 ? 'alert' : 'status'}
+                className={
+                  Math.abs(closeBalanceGap) <= 0.05
+                    ? 'rounded-xl border border-primary/30 bg-accent px-3 py-2 text-xs font-medium'
+                    : 'rounded-xl border border-warning/30 bg-sand px-3 py-2 text-xs font-medium'
+                }
+              >
+                {Math.abs(closeBalanceGap) <= 0.05
+                  ? 'Bilan matière équilibré (entrée = trié + pertes).'
+                  : `Écart bilan : ${closeBalanceGap} kg (entrée − trié − pertes).`}
+              </p>
+            )}
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setCloseSessionId(null)}>Annuler</Button>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" className="min-h-11" onClick={() => setCloseSessionId(null)}>Annuler</Button>
             <Button
-              disabled={closeSession.isPending || !closeSessionId}
+              className="min-h-12 font-semibold"
+              disabled={closeSession.isPending || !closeSessionId || closeHasNegativeWaste}
               onClick={async () => {
                 if (!closeSessionId) return;
                 await closeSession.mutateAsync({
                   id: closeSessionId,
-                  waste_kg: closeWasteKg === '' ? 0 : Number(closeWasteKg),
+                  waste_kg: closeWasteKg.trim() === '' ? 0 : Number(closeWasteKg),
                 });
                 setCloseSessionId(null);
               }}
@@ -499,15 +718,15 @@ function SessionRow({
             )}
           </div>
         </div>
-        <div className="flex gap-1.5 shrink-0 flex-wrap justify-end">
-          <Button size="sm" variant="ghost" className="h-9 px-2" onClick={onPauseResume}>
-            {session.status === 'EN_COURS' ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+        <div className="flex gap-2 shrink-0 flex-wrap justify-end">
+          <Button size="sm" variant="ghost" className="min-h-11 min-w-11 px-3" aria-label={session.status === 'EN_COURS' ? 'Pause' : 'Reprendre'} onClick={onPauseResume}>
+            {session.status === 'EN_COURS' ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
           </Button>
-          <Button size="sm" variant="ghost" className="h-9 px-2" onClick={onQC} title="Contrôle qualité">
-            <CheckSquare className="h-3.5 w-3.5" />
+          <Button size="sm" variant="ghost" className="min-h-11 min-w-11 px-3" aria-label="Contrôle qualité" onClick={onQC} title="Contrôle qualité">
+            <CheckSquare className="h-4 w-4" />
           </Button>
-          <Button size="sm" variant="outline" className="h-9 px-2 text-xs" onClick={onOpen}>Poids</Button>
-          <Button size="sm" className="h-9 px-2 text-xs" onClick={onClose}>Clôturer</Button>
+          <Button size="sm" variant="outline" className="min-h-11 px-4 text-sm font-medium" onClick={onOpen}>Poids</Button>
+          <Button size="sm" className="min-h-11 px-4 text-sm font-semibold" onClick={onClose}>Clôturer</Button>
         </div>
       </div>
 

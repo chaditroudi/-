@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Cloud, CloudOff, LogIn, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Cloud, CloudOff, LogIn, RefreshCw, Trash2, TriangleAlert } from 'lucide-react';
 
 import { useAuthContext } from '@/contexts/AuthContext';
 import { deleteLocalDraft } from '@/lib/offline/draftStore';
 import {
+  discardOutboxItem,
   drainOutbox,
   listOutbox,
   retryOutboxItem,
@@ -130,18 +131,34 @@ export const OfflineSyncStatus = () => {
         </button>
       )}
       {online && !needsLogin && (pending.length > 0 || failed.length > 0) && (
-        <button
-          type="button"
-          className="flex h-11 w-11 items-center justify-center rounded-md hover:bg-muted"
-          aria-label="Réessayer l'envoi"
-          onClick={async () => {
-            const retryable = mine.filter((item) => item.status === 'failed' || (item.status === 'pending' && item.lastError));
-            await Promise.all(retryable.map((item) => retryOutboxItem(item.id)));
-            await drain();
-          }}
-        >
-          <RefreshCw className="h-4 w-4" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            className="flex h-11 w-11 items-center justify-center rounded-md hover:bg-muted"
+            aria-label="Réessayer l'envoi"
+            onClick={async () => {
+              const retryable = mine.filter((item) => item.status === 'failed' || (item.status === 'pending' && item.lastError));
+              await Promise.all(retryable.map((item) => retryOutboxItem(item.id)));
+              await drain();
+            }}
+          >
+            <RefreshCw className="h-4 w-4" />
+          </button>
+          {failed.length > 0 && (
+            <button
+              type="button"
+              className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
+              aria-label="Ignorer l'envoi refusé"
+              title="Ignorer l'envoi refusé"
+              onClick={async () => {
+                await Promise.all(failed.map((item) => discardOutboxItem(item.id).catch(() => undefined)));
+                await refresh();
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

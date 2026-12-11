@@ -9,8 +9,11 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAlerts, useAcknowledgeAlert, useResolveAlert } from '@/hooks/useBatches';
 import { useReceptionAlerts, useAcknowledgeReceptionAlert, useResolveReceptionAlert } from '@/hooks/useReceptionsV2';
+import { useStorageDlcAlerts } from '@/hooks/useStorageModule3';
+import { useAuthContext } from '@/contexts/AuthContext';
 import { Alert as BatchAlert } from '@/types/batch';
 import { ReceptionAlert } from '@/types/reception';
+import type { StorageDlcAlert } from '@/types/storage';
 import {
   AlertCircle,
   AlertTriangle,
@@ -24,6 +27,7 @@ import {
   Search,
   ShieldCheck,
   TriangleAlert,
+  Warehouse,
   XCircle,
 } from 'lucide-react';
 import { formatDistanceToNow, isToday } from 'date-fns';
@@ -38,7 +42,8 @@ type Stat = 'active' | 'acknowledged' | 'resolved';
 interface UnifiedAlert {
   id: string;
   rawId: string;
-  source: 'batch' | 'reception';
+  source: 'batch' | 'reception' | 'dlc';
+  readOnly?: boolean;
   severity: Sev;
   status: Stat;
   title: string;
@@ -105,6 +110,24 @@ const fromReception = (a: ReceptionAlert): UnifiedAlert => ({
     .join(' · ') || null,
 });
 
+const fromDlc = (a: StorageDlcAlert): UnifiedAlert => ({
+  id: `dlc-${a.id}`,
+  rawId: a.id,
+  source: 'dlc',
+  readOnly: true,
+  severity: normSev(a.severity),
+  status: 'active',
+  title: a.title,
+  message: a.message,
+  alert_type: a.notification_type || 'DLC',
+  created_at: a.created_at,
+  acknowledged_at: null,
+  acknowledged_by: null,
+  resolved_at: null,
+  resolved_by: null,
+  context: 'Stock · DLC',
+});
+
 // ── Severity config ────────────────────────────────────────────────────────────
 
 const SEV_CONFIG: Record<Sev, { icon: React.ElementType; border: string; bg: string; label: string; stat: string }> = {
@@ -146,29 +169,38 @@ const sortAlerts = (list: UnifiedAlert[]) =>
 
 export const AlertsDashboard = () => {
   const queryClient = useQueryClient();
+  const { user, profile } = useAuthContext();
 
   const { data: batchAlerts = [], isFetching: batchFetching } = useAlerts();
   const { data: receptionAlerts = [], isFetching: recFetching } = useReceptionAlerts();
+  const {
+    data: dlcAlerts = [],
+    isFetching: dlcFetching,
+    refetch: refetchDlc,
+  } = useStorageDlcAlerts();
 
   const acknowledgeAlert = useAcknowledgeAlert();
   const resolveAlert = useResolveAlert();
   const acknowledgeReception = useAcknowledgeReceptionAlert();
   const resolveReception = useResolveReceptionAlert();
 
+  const defaultActor = profile?.full_name?.trim() || user?.email?.trim() || '';
+
   const [sevFilter, setSevFilter] = useState<Sev | 'all'>('all');
   const [search, setSearch] = useState('');
   const [pending, setPending] = useState<{ type: 'acknowledge' | 'resolve'; alert: UnifiedAlert } | null>(null);
   const [actorName, setActorName] = useState('');
 
-  const isLoading = batchFetching || recFetching;
+  const isLoading = batchFetching || recFetching || dlcFetching;
 
   // Merge and filter
   const all: UnifiedAlert[] = useMemo(
     () => [
       ...batchAlerts.map(fromBatch),
       ...(receptionAlerts as ReceptionAlert[]).map(fromReception),
+      ...dlcAlerts.map(fromDlc),
     ],
-    [batchAlerts, receptionAlerts],
+    [batchAlerts, receptionAlerts, dlcAlerts],
   );
 
   const filtered = useMemo(() => {
@@ -191,14 +223,18 @@ export const AlertsDashboard = () => {
   const resolvedToday = all.filter((a) => a.status === 'resolved' && a.resolved_at && isToday(new Date(a.resolved_at))).length;
 
   const handleAction = (type: 'acknowledge' | 'resolve', alert: UnifiedAlert) => {
-    setActorName('');
+    setActorName(defaultActor);
     setPending({ type, alert });
   };
 
   const confirmAction = async () => {
     if (!pending) return;
     const { type, alert } = pending;
-    const actor = actorName.trim() || 'Opérateur';
+    if (alert.readOnly) {
+      setPending(null);
+      return;
+    }
+    const actor = actorName.trim() || defaultActor || 'Opérateur';
 
     if (type === 'acknowledge') {
       if (alert.source === 'batch') {
@@ -225,6 +261,7 @@ export const AlertsDashboard = () => {
   const handleRefresh = () => {
     queryClient.invalidateQueries({ queryKey: ['alerts'] });
     queryClient.invalidateQueries({ queryKey: ['reception-alerts'] });
+    void refetchDlc();
   };
 
   return (
@@ -271,21 +308,21 @@ export const AlertsDashboard = () => {
         <CardContent className="py-3 px-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[180px]">
-              <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Rechercher une alerte…"
-                className="h-8 ps-8 text-sm"
+                className="h-11 ps-9 text-sm"
               />
             </div>
-            <div className="flex gap-1">
+            <div className="flex gap-1.5 flex-wrap">
               {(['all', 'critical', 'warning', 'info'] as const).map((s) => (
                 <Button
                   key={s}
                   size="sm"
                   variant={sevFilter === s ? 'default' : 'outline'}
-                  className="h-9 text-xs"
+                  className="min-h-11 px-3 text-sm"
                   onClick={() => setSevFilter(s)}
                 >
                   {s === 'all' ? 'Tout' : SEV_CONFIG[s].label}
@@ -295,7 +332,7 @@ export const AlertsDashboard = () => {
             <Button
               size="sm"
               variant="ghost"
-              className="h-9 gap-1.5 text-xs"
+              className="min-h-11 gap-2 px-3 text-sm"
               onClick={handleRefresh}
               disabled={isLoading}
             >
@@ -380,7 +417,7 @@ export const AlertsDashboard = () => {
                   value={actorName}
                   onChange={(e) => setActorName(e.target.value)}
                   placeholder="Opérateur responsable"
-                  className="h-8 text-sm"
+                  className="h-11 text-sm"
                   onKeyDown={(e) => e.key === 'Enter' && confirmAction()}
                   autoFocus
                 />
@@ -388,10 +425,10 @@ export const AlertsDashboard = () => {
             </div>
           )}
           <DialogFooter className="gap-2">
-            <Button variant="outline" size="sm" onClick={() => setPending(null)}>
+            <Button variant="outline" size="sm" className="min-h-11 px-4" onClick={() => setPending(null)}>
               Annuler
             </Button>
-            <Button size="sm" onClick={confirmAction} disabled={isMutating}>
+            <Button size="sm" className="min-h-11 px-4" onClick={confirmAction} disabled={isMutating}>
               {isMutating
                 ? 'Enregistrement…'
                 : pending?.type === 'acknowledge'
@@ -490,11 +527,15 @@ function AlertList({
                     className={`text-xs px-1.5 py-0 rounded-sm ${
                       alert.source === 'batch'
                         ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300'
-                        : 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-300'
+                        : alert.source === 'dlc'
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'
+                          : 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-300'
                     }`}
                   >
                     {alert.source === 'batch' ? (
                       <><Package className="h-2.5 w-2.5 me-0.5 inline" />Lot</>
+                    ) : alert.source === 'dlc' ? (
+                      <><Warehouse className="h-2.5 w-2.5 me-0.5 inline" />Stock / DLC</>
                     ) : (
                       <><Bell className="h-2.5 w-2.5 me-0.5 inline" />Réception</>
                     )}
@@ -515,11 +556,11 @@ function AlertList({
                   )}
                 </div>
               </div>
-              {onAction && actionLabel && (
+              {onAction && actionLabel && !alert.readOnly && (
                 <Button
                   size="sm"
                   variant={actionVariant ?? 'outline'}
-                  className="h-9 shrink-0 text-xs"
+                  className="min-h-11 shrink-0 px-3 text-sm"
                   onClick={() => onAction(alert)}
                 >
                   {actionLabel}

@@ -27,9 +27,11 @@ import {
   useListProductionOrdersQuery,
   useGetProductionOrderQuery,
   useCreateProductionOrderMutation,
-  useUpdateProductionOrderMutation,
+  usePlanProductionOrderMutation,
+  useStartProductionOrderMutation,
+  useCompleteProductionOrderMutation,
+  useCancelProductionOrderMutation,
   useListProductionStepsQuery,
-  useCreateProductionStepMutation,
   useUpdateProductionStepMutation,
   useListQualityChecksQuery,
   useCreateQualityCheckMutation,
@@ -114,9 +116,7 @@ export const useProductionOrder = (orderId: string) => {
 
 export const useCreateProductionOrder = () => {
   const [createOrder, orderState] = useCreateProductionOrderMutation();
-  const [createStep] = useCreateProductionStepMutation();
   const [createAudit] = useCreateProductionAuditLogMutation();
-  const { data: stepDefs = [] } = useListStepDefinitionsQuery();
 
   const mutateAsync = async (order: {
     reception_id?: string;
@@ -132,6 +132,7 @@ export const useCreateProductionOrder = () => {
     notes?: string;
     created_by?: string;
   }) => {
+    // Steps are auto-generated atomically on the server by ProductionService.createOrder.
     const newOrder = await createOrder({
       order_number: 'OF-' + Date.now(),
       reception_id: order.reception_id ?? null,
@@ -147,25 +148,6 @@ export const useCreateProductionOrder = () => {
       notes: order.notes ?? null,
       created_by: order.created_by ?? null,
     }).unwrap() as any;
-
-    const activeStepDefs = stepDefs.filter((d: any) => d.is_active !== false);
-    await Promise.all(
-      activeStepDefs.map((def: any) =>
-        createStep({
-          production_order_id: newOrder.id,
-          step_definition_id: def.id,
-          sequence_order: def.sequence_order,
-          status: 'pending',
-          input_quantity: order.target_quantity,
-          output_quantity: null,
-          waste_quantity: 0,
-          operator_name: null,
-          notes: null,
-          started_at: null,
-          completed_at: null,
-        }).unwrap()
-      )
-    );
 
     createAudit({
       production_order_id: newOrder.id,
@@ -202,40 +184,81 @@ export const useCreateProductionOrder = () => {
 // ── Update production order status ────────────────────────────────────────────
 
 export const useUpdateOrderStatus = () => {
-  const [updateOrder, state] = useUpdateProductionOrderMutation();
+  const [planOrder, planState] = usePlanProductionOrderMutation();
+  const [startOrder, startState] = useStartProductionOrderMutation();
+  const [completeOrder, completeState] = useCompleteProductionOrderMutation();
+  const [cancelOrder, cancelState] = useCancelProductionOrderMutation();
   const [createAudit] = useCreateProductionAuditLogMutation();
   const { data: orders = [] } = useListProductionOrdersQuery();
   const [variables, setVariables] = useState<{
     id: string;
     status: ProductionOrderStatus;
     performed_by?: string;
+    actual_output_kg?: number;
+    waste_kg?: number;
+    notes?: string;
+    reason?: string;
   } | undefined>(undefined);
 
   const mutateAsync = async ({
     id,
     status,
     performed_by,
+    actual_output_kg,
+    waste_kg,
+    notes,
+    reason,
   }: {
     id: string;
     status: ProductionOrderStatus;
     performed_by?: string;
+    actual_output_kg?: number;
+    waste_kg?: number;
+    notes?: string;
+    reason?: string;
   }) => {
-    setVariables({ id, status, performed_by });
+    setVariables({ id, status, performed_by, actual_output_kg, waste_kg, notes, reason });
     const current = orders.find((o) => o.id === id) as any;
+    const { productionApi: libApi } = await import('@/lib/api/production');
 
     if (status === 'in_progress' && current?.status !== 'in_progress') {
-      const { productionApi: libApi } = await import('@/lib/api/production');
       const allocations = (await libApi.listAllocations(id)) as any[];
       if (allocations.length === 0) {
         throw new Error('RG-M5 — Aucun lot libéré alloué. Allouez au moins un lot MP avant de lancer la production.');
       }
     }
 
-    const updateData: Record<string, unknown> = { status };
-    if (status === 'in_progress' && current?.status !== 'in_progress') updateData.actual_start_date = new Date().toISOString();
-    if (status === 'completed' || status === 'cancelled') updateData.actual_end_date = new Date().toISOString();
-
-    const data = await updateOrder({ id, ...updateData }).unwrap() as any;
+    let data: ProductionOrder;
+    if (status === 'planned') {
+      data = await planOrder(id).unwrap();
+    } else if (status === 'in_progress') {
+      data = await startOrder(id).unwrap();
+    } else if (status === 'completed') {
+      let resolvedOutputKg = actual_output_kg;
+      let resolvedWasteKg = waste_kg;
+      if (resolvedOutputKg == null || resolvedWasteKg == null) {
+        const [outputLots, steps] = await Promise.all([
+          libApi.listOutputLots(id) as Promise<any[]>,
+          libApi.listSteps(id) as Promise<any[]>,
+        ]);
+        if (resolvedOutputKg == null) {
+          resolvedOutputKg = outputLots.reduce((sum, lot) => sum + Number(lot.quantity ?? 0), 0);
+        }
+        if (resolvedWasteKg == null) {
+          resolvedWasteKg = steps.reduce((sum, step) => sum + Number(step.waste_quantity ?? 0), 0);
+        }
+      }
+      data = await completeOrder({
+        id,
+        actual_output_kg: Number(resolvedOutputKg ?? 0),
+        waste_kg: Number(resolvedWasteKg ?? 0),
+        notes,
+      }).unwrap();
+    } else if (status === 'cancelled') {
+      data = await cancelOrder({ id, reason: reason ?? '' }).unwrap();
+    } else {
+      throw new Error(`Transition vers "${status}" non prise en charge.`);
+    }
 
     createAudit({
       production_order_id: id,
@@ -243,10 +266,11 @@ export const useUpdateOrderStatus = () => {
       old_status: current?.status ?? null,
       new_status: status,
       performed_by: performed_by ?? null,
+      details: reason ? { reason } : undefined,
     }).catch(() => null);
 
     toast.success('Statut mis à jour');
-    return data as ProductionOrder;
+    return data;
   };
 
   return {
@@ -265,9 +289,9 @@ export const useUpdateOrderStatus = () => {
       });
   },
     variables,
-    isPending: state.isLoading,
-    isError: !!state.error,
-    error: state.error,
+    isPending: planState.isLoading || startState.isLoading || completeState.isLoading || cancelState.isLoading,
+    isError: !!(planState.error || startState.error || completeState.error || cancelState.error),
+    error: planState.error ?? startState.error ?? completeState.error ?? cancelState.error,
   };
 };
 

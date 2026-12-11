@@ -57,16 +57,16 @@ export const ProductionOrdersList = ({ orders, receptions, onOpenOrder }: Produc
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[12rem] flex-1 lg:max-w-xs">
           <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input aria-label="Rechercher un ordre" className="ps-9" placeholder="N° d'ordre, produit, réception" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <Input aria-label="Rechercher un ordre" className="h-11 ps-9" placeholder="N° d'ordre, produit, réception" value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1.5">
           {FILTERS.map((item) => (
-            <Button key={item.value} type="button" size="sm" variant={filter === item.value ? 'secondary' : 'ghost'} aria-pressed={filter === item.value} onClick={() => setFilter(item.value)}>
+            <Button key={item.value} type="button" size="sm" className="min-h-11 px-3.5" variant={filter === item.value ? 'secondary' : 'ghost'} aria-pressed={filter === item.value} onClick={() => setFilter(item.value)}>
               {item.label}
             </Button>
           ))}
         </div>
-        <Button data-testid="production-create" disabled={!canCreate} type="button" className="ms-auto gap-2" onClick={() => setShowCreateDialog(true)}>
+        <Button data-testid="production-create" disabled={!canCreate} type="button" className="ms-auto min-h-11 gap-2 px-4" onClick={() => setShowCreateDialog(true)}>
           <Plus className="h-4 w-4" />
           {t('production.new')}
         </Button>
@@ -91,9 +91,21 @@ export const ProductionOrdersList = ({ orders, receptions, onOpenOrder }: Produc
           </TableHeader>
           <TableBody>
             {rows.map((order) => (
-              <TableRow key={order.id}>
-                <TableCell>
-                  <button type="button" className="font-mono text-sm hover:underline" onClick={() => onOpenOrder(order.id)}>{order.order_number}</button>
+              <TableRow
+                key={order.id}
+                tabIndex={0}
+                role="button"
+                onClick={() => onOpenOrder(order.id)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onOpenOrder(order.id);
+                  }
+                }}
+                className="cursor-pointer transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <TableCell className="py-3.5">
+                  <span className="font-mono text-sm font-semibold text-primary hover:underline">{order.order_number}</span>
                 </TableCell>
                 <TableCell>
                   {order.product_name}

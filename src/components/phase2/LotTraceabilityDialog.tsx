@@ -205,14 +205,14 @@ export function LotTraceabilityDialog({ open, onOpenChange, lotNumber }: Props) 
                 <SummaryCard
                   icon={Factory}
                   title="Transformations"
-                  value={`${transformationCount} etape(s)`}
+                  value={`${transformationCount} étape(s)`}
                   detail={`${data.lineage.finished_good_lot_numbers.length} lot(s) descendants / PF`}
                 />
                 <SummaryCard
                   icon={Truck}
                   title="Livraison"
-                  value={`${shipmentCount} expedition(s)`}
-                  detail={shipmentCount > 0 ? (data.integration_summary.customer_names.join(', ') || 'Client(s) relies') : 'Aucune expedition client'}
+                  value={`${shipmentCount} expédition(s)`}
+                  detail={shipmentCount > 0 ? (data.integration_summary.customer_names.join(', ') || 'Client(s) reliés') : 'Aucune expédition client'}
                 />
               </section>
 
@@ -257,7 +257,7 @@ export function LotTraceabilityDialog({ open, onOpenChange, lotNumber }: Props) 
                 <SectionTitle
                   icon={Package}
                   title="Amont: reception, lots et QC"
-                  subtitle={`${data.reception_lots.length} lot(s) reception · ${data.qc_inspections.length} controle(s)`}
+                  subtitle={`${data.reception_lots.length} lot(s) réception · ${data.qc_inspections.length} contrôle(s)`}
                 />
                 {data.reception ? (
                   <Card className={cn(recentScopes.has('reception') && 'border-primary/40 bg-primary/5')}>
@@ -479,7 +479,7 @@ export function LotTraceabilityDialog({ open, onOpenChange, lotNumber }: Props) 
                                 </div>
                               </div>
                               <div className="rounded-lg border p-3">
-                                <div className="text-xs font-semibold mb-2">Etapes</div>
+                                <div className="text-xs font-semibold mb-2">Étapes</div>
                                 <div className="space-y-1">
                                   {orderSteps.map((step) => (
                                     <div key={step.id} className="text-xs text-muted-foreground">
@@ -552,7 +552,7 @@ export function LotTraceabilityDialog({ open, onOpenChange, lotNumber }: Props) 
                 <SectionTitle
                   icon={Truck}
                   title="Stock fini et expédition client"
-                  subtitle={`${data.stock_lots.length} lot(s) stock · ${data.shipments.length} expedition(s)`}
+                  subtitle={`${data.stock_lots.length} lot(s) stock · ${data.shipments.length} expédition(s)`}
                 />
 
                 {data.stock_lots.length > 0 && (
@@ -725,7 +725,7 @@ export function LotTraceabilityDialog({ open, onOpenChange, lotNumber }: Props) 
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <ArrowRight className="h-3.5 w-3.5" />
                   <span>
-                    Chaine retracee: {data.lineage.inbound_lot_numbers.length} lot(s) amont → {data.lineage.sub_lot_numbers.length} sous-lot(s) → {data.lineage.finished_good_lot_numbers.length} lot(s) fini(s) → {data.lineage.shipment_numbers.length} expedition(s)
+                    Chaîne retracée: {data.lineage.inbound_lot_numbers.length} lot(s) amont → {data.lineage.sub_lot_numbers.length} sous-lot(s) → {data.lineage.finished_good_lot_numbers.length} lot(s) fini(s) → {data.lineage.shipment_numbers.length} expédition(s)
                   </span>
                 </div>
               )}

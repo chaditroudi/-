@@ -68,6 +68,17 @@ const SessionBoundary = ({ children }: { children: ReactNode }) => {
   return readyIdentity === identity ? <Fragment key={identity ?? 'anonymous'}>{children}</Fragment> : null;
 };
 
+const AuthenticatedBridges = () => {
+  const { user } = useAuthContext();
+  if (!user) return null;
+  return (
+    <>
+      <RealtimeSync />
+      <NotificationsRealtimeBridge />
+    </>
+  );
+};
+
 const RealtimeSync = () => {
   useBackendRealtimeSync();
   return null;
@@ -86,8 +97,7 @@ const App = () => (
         <SessionBoundary>
         <SettingsProvider>
           <HashRouter>
-            <RealtimeSync />
-            <NotificationsRealtimeBridge />
+            <AuthenticatedBridges />
             <TooltipProvider>
               <Toaster />
               <EnvironmentRibbon />

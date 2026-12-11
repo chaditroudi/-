@@ -57,6 +57,11 @@ export interface ProductionOrder {
   planned_end_date: string | null;
   actual_start_date: string | null;
   actual_end_date: string | null;
+  actual_output_kg?: number | null;
+  waste_kg?: number | null;
+  actual_yield_pct?: number | null;
+  mass_balance_variance_pct?: number | null;
+  cancel_reason?: string | null;
   notes: string | null;
   created_by: string | null;
   created_at: string;
@@ -78,6 +83,9 @@ export interface ProductionStep {
   id: string;
   production_order_id: string;
   step_definition_id: string;
+  name?: string | null;
+  is_mandatory?: boolean | null;
+  requires_quality_check?: boolean | null;
   sequence_order: number;
   status: ProductionStepStatus;
   started_at: string | null;
@@ -157,6 +165,10 @@ export interface LotAllocation {
   production_order_id: string;
   reception_lot_id: string;
   allocated_quantity: number;
+  lot_id?: string;
+  allocated_kg?: number;
+  consumed_kg?: number | null;
+  consumed_at?: string | null;
   unit: string;
   allocated_by: string | null;
   allocated_at: string;
@@ -213,10 +225,12 @@ export interface ProductionConfig {
 export interface LiberedLot {
   id: string;
   reception_id: string;
+  stock_lot_id?: string;
   lot_internal: string | null;
   lot_supplier: string;
   stock_status: string;
   quantity: number;
+  available_kg?: number;
   unit: string;
   bio_declared: boolean | null;
   variety: string | null;

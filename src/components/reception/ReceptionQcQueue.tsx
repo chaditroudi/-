@@ -82,9 +82,9 @@ export const ReceptionQcQueue = ({ receptions, onOpenStorage }: {
         </p>
       </div>
       <p className="text-xs text-muted-foreground">{t(samplingKey(reception.quantity_total))}</p>
-      <Button type="button" size="lg" className={cn('w-full', action === 'resume' && 'bg-sky-700 hover:bg-sky-800')} disabled={!online}
+      <Button type="button" size="xl" className={cn('w-full font-semibold', action === 'resume' && 'bg-sky-700 hover:bg-sky-800')} disabled={!online}
         onClick={(e) => { e.stopPropagation(); handleStartQC(reception); }}>
-        <Shield className="h-4 w-4" />
+        <Shield className="h-5 w-5" />
         {action === 'start' ? t('qcQueue.start') : t('qcQueue.resume')}
       </Button>
     </li>

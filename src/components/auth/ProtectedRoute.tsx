@@ -22,7 +22,18 @@ export function ProtectedRoute({ children, allow }: ProtectedRouteProps) {
   }
 
   if (!user) {
-    return <Navigate to="/auth" replace state={{ from: `${location.pathname}${location.search}` }} />;
+    let explicitSignOut = false;
+    try {
+      explicitSignOut = sessionStorage.getItem('dhh_explicit_signout') === '1';
+      if (explicitSignOut) sessionStorage.removeItem('dhh_explicit_signout');
+    } catch { /* ignore */ }
+    return (
+      <Navigate
+        to="/auth"
+        replace
+        state={explicitSignOut ? null : { from: `${location.pathname}${location.search}` }}
+      />
+    );
   }
 
   if (user.must_change_password) {

@@ -8,6 +8,7 @@ import contract from './serverAccess.generated.json';
  */
 export const READ_ACCESS = {
   receptions: { route: 'GET /api/receptions' },
+  receptionLookup: { route: 'GET /api/reception-lots/lookup' },
   receptionSearch: { route: 'GET /api/receptions/search' },
   receptionAlerts: { route: 'GET /api/reception-alerts' },
   receptionLots: { route: 'GET /api/stock/reception-lots' },
@@ -16,6 +17,7 @@ export const READ_ACCESS = {
   storageZones: { route: 'GET /api/storage/module3/zones' },
   productionOrders: { route: 'GET /api/production/orders' },
   stageLots: { route: 'GET /api/phase2/available-lots' },
+  lotTraceability: { route: 'GET /api/phase2/traceability/:lotNumber' },
   packagingOrders: { route: 'GET /api/packaging/orders' },
   liveFactory: { route: 'GET /api/analytics/live-factory' },
   healthScore: { route: 'GET /api/analytics/health-score' },
@@ -43,6 +45,8 @@ export const ACTION_ACCESS = {
   receptionCancel: 'POST /api/receptions/:receptionId/cancel',
   receptionQc: 'POST /api/qc/submit',
   storageMove: 'POST /api/reception-lots/:lotId/storage-moves',
+  storageStockMove: 'POST /api/storage/move',
+  storageZoneManage: 'POST /api/storage/module3/zones',
   requisitionCreate: 'POST /api/purchasing/requisitions',
   recall: 'POST /api/trust/recall',
   productionCreate: 'POST /api/production/orders',

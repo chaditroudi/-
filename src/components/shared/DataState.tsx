@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertTriangle, CloudOff, History, Loader2, Lock } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -58,42 +59,50 @@ const Panel = ({ icon, title, detail, action, tone, compact, className }: {
   </div>
 );
 
-const Retry = ({ onClick }: { onClick: () => unknown }) => (
-  <Button type="button" size="sm" variant="outline" onClick={() => void onClick()}>Réessayer</Button>
+const Retry = ({ onClick, label }: { onClick: () => unknown; label: string }) => (
+  <Button type="button" size="sm" variant="outline" onClick={() => void onClick()}>{label}</Button>
 );
 
 const ICON = 'h-[18px] w-[18px]';
 
-const blocked = (condition: DataCondition, what: string): { icon: ReactNode; title: string; detail: string; tone: 'neutral' | 'danger' | 'warning' } | null => {
+const blocked = (
+  condition: DataCondition,
+  what: string,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): { icon: ReactNode; title: string; detail: string; tone: 'neutral' | 'danger' | 'warning' } | null => {
   if (condition === 'session' || condition === 'notFound') {
     return {
       icon: <Lock className={ICON} aria-hidden />,
-      title: condition === 'session' ? 'Session expirée' : 'Élément introuvable',
-      detail: condition === 'session' ? 'Reconnectez-vous pour poursuivre votre travail.' : `Le serveur ne trouve pas ${what}. Vérifiez le lien ou revenez à la liste.`,
+      title: condition === 'session'
+        ? String(t('dataState.sessionTitle', { defaultValue: 'Session expirée' }))
+        : String(t('dataState.notFoundTitle', { defaultValue: 'Élément introuvable' })),
+      detail: condition === 'session'
+        ? String(t('dataState.sessionDetail', { defaultValue: 'Reconnectez-vous pour poursuivre votre travail.' }))
+        : String(t('dataState.notFoundDetail', { what, defaultValue: `Le serveur ne trouve pas ${what}. Vérifiez le lien ou revenez à la liste.` })),
       tone: 'neutral',
     };
   }
   if (condition === 'restricted') {
     return {
       icon: <Lock className={ICON} aria-hidden />,
-      title: 'Accès réservé',
-      detail: `Votre rôle ne couvre pas ${what}. Votre responsable peut demander cet accès.`,
+      title: String(t('dataState.restrictedTitle', { defaultValue: 'Accès réservé' })),
+      detail: String(t('dataState.restrictedDetail', { what, defaultValue: `Votre rôle ne couvre pas ${what}. Votre responsable peut demander cet accès.` })),
       tone: 'neutral',
     };
   }
   if (condition === 'offline') {
     return {
       icon: <CloudOff className={ICON} aria-hidden />,
-      title: 'Hors ligne',
-      detail: `Connexion indisponible. Impossible d'afficher ${what} : réessayez une fois reconnecté.`,
+      title: String(t('dataState.offlineTitle', { defaultValue: 'Hors ligne' })),
+      detail: String(t('dataState.offlineDetail', { what, defaultValue: `Connexion indisponible. Impossible d'afficher ${what} : réessayez une fois reconnecté.` })),
       tone: 'warning',
     };
   }
   if (condition === 'error') {
     return {
       icon: <AlertTriangle className={cn(ICON, 'text-destructive')} aria-hidden />,
-      title: 'Données indisponibles',
-      detail: `Le serveur n'a pas pu fournir ${what}. Ce n'est pas une liste vide.`,
+      title: String(t('dataState.errorTitle', { defaultValue: 'Données indisponibles' })),
+      detail: String(t('dataState.errorDetail', { what, defaultValue: `Le serveur n'a pas pu fournir ${what}. Ce n'est pas une liste vide.` })),
       tone: 'danger',
     };
   }
@@ -106,26 +115,32 @@ const blocked = (condition: DataCondition, what: string): { icon: ReactNode; tit
  * empty list, and old data always says it is old.
  */
 export const DataState = ({ source, data, what, isEmpty, empty, compact, className, children }: DataStateProps) => {
+  const { t } = useTranslation();
   const online = useOnline();
   const condition = resolveDataCondition({ ...source, data, isEmpty, online });
+  const retryLabel = String(t('dataState.retry', { defaultValue: 'Réessayer' }));
 
   if (condition === 'loading') {
     return (
       <div role="status" className={cn('flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground', className)}>
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-        Chargement : {what}…
+        {t('dataState.loading', { what, defaultValue: `Chargement : ${what}…` })}
       </div>
     );
   }
 
-  const panel = blocked(condition, what);
+  const panel = blocked(condition, what, t as (key: string, options?: Record<string, unknown>) => string);
   if (panel) {
     const canRetry = !['restricted', 'session', 'notFound'].includes(condition) && source.refetch;
-    return <Panel {...panel} compact={compact} className={className} action={canRetry ? <Retry onClick={source.refetch!} /> : undefined} />;
+    return <Panel {...panel} compact={compact} className={className} action={canRetry ? <Retry onClick={source.refetch!} label={retryLabel} /> : undefined} />;
   }
 
   if (condition === 'empty') {
-    return <div className={cn('rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground', className)}>{empty ?? `Aucun résultat pour ${what}.`}</div>;
+    return (
+      <div className={cn('rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground', className)}>
+        {empty ?? t('dataState.emptyDefault', { what, defaultValue: `Aucun résultat pour ${what}.` })}
+      </div>
+    );
   }
 
   if (condition === 'stale') {
@@ -136,9 +151,13 @@ export const DataState = ({ source, data, what, isEmpty, empty, compact, classNa
           tone="warning"
           className={className}
           icon={<History className={ICON} aria-hidden />}
-          title={online ? 'Mise à jour impossible' : 'Hors ligne'}
-          detail={source.updatedAt ? `Données de ${formatTime(source.updatedAt)}, peut-être dépassées.` : 'Ces données sont peut-être dépassées.'}
-          action={source.refetch ? <Retry onClick={source.refetch} /> : undefined}
+          title={online
+            ? t('dataState.staleOnlineTitle', { defaultValue: 'Mise à jour impossible' })
+            : t('dataState.offlineTitle', { defaultValue: 'Hors ligne' })}
+          detail={source.updatedAt
+            ? t('dataState.staleDetail', { time: formatTime(source.updatedAt), defaultValue: `Données de ${formatTime(source.updatedAt)}, peut-être dépassées.` })
+            : t('dataState.staleDetailNoDate', { defaultValue: 'Ces données sont peut-être dépassées.' })}
+          action={source.refetch ? <Retry onClick={source.refetch} label={retryLabel} /> : undefined}
         />
         {children}
       </div>

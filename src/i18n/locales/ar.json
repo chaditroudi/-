@@ -62,7 +62,13 @@
     "readyLots_other": "{{count}} دفعة مُفرج عنها جاهزة للتنظيف",
     "quantity": "الكمية",
     "balanceOk": "الحصيلة صحيحة: الدخول = الخروج + النفايات.",
-    "balanceGap": "فارق في الحصيلة: {{gap}} كغ (الدخول − الخروج − النفايات). يرفض الخادم حصيلة خاطئة."
+    "balanceGap": "فارق في الحصيلة: {{gap}} كغ (الدخول − الخروج − النفايات). يرفض الخادم حصيلة خاطئة.",
+    "outputExceedsInput": "لا يمكن أن يتجاوز وزن الخروج وزن الدخول.",
+    "negativeWeightError": "أدخل أوزاناً موجبة (النفايات ≥ 0).",
+    "availableLotWeight": "الدفعة المصدر: {{qty}} كغ متوفرة",
+    "fullLot": "100% ({{qty}} كغ)",
+    "halfLot": "50% ({{qty}} كغ)",
+    "autoWasteHint": "محسوب تلقائياً: الدخول − الخروج"
   },
   "common": {
     "loading": "جاري التحميل...",
@@ -895,6 +901,65 @@
       "cold": "تخزين بارد",
       "frozen": "مجمد",
       "controlled": "جو متحكم به"
+    },
+    "moveLot": "نقل دفعة",
+    "lotsWhat": "دفعات المخزون",
+    "unplacedLots_one": "{{count}} دفعة مفرج عنها بدون منطقة",
+    "unplacedLots_other": "{{count}} دفعات مفرج عنها بدون منطقة",
+    "unplacedHint": "اجتازت هذه الدفعات فحص الجودة ولكن لم يتم تعيينها في موقع تخزين بعد.",
+    "assignLots": "تعيين الدفعات",
+    "rawOverdue_one": "{{count}} استلام في التخزين الخام منذ أكثر من 48 ساعة",
+    "rawOverdue_other": "{{count}} استلامات في التخزين الخام منذ أكثر من 48 ساعة",
+    "rawOverdueHint": "عيّنها للتبخير في أقرب وقت ممكن (القاعدة RG-S10)",
+    "dlcAlert_one": "{{count}} تنبيه صلاحية:",
+    "dlcAlert_other": "{{count}} تنبيهات صلاحية:",
+    "moreAlerts": "+{{count}} أخرى",
+    "tabs": {
+      "lotsToStore": "دفعات للتخزين",
+      "movements": "الحركات",
+      "zones": "المناطق",
+      "dashboard": "نظرة عامة",
+      "lotsInStock": "دفعات المخزون",
+      "zonesAndLocations": "المناطق والمواقع",
+      "conditions": "الظروف",
+      "manage": "الإدارة"
+    },
+    "lotsTab": {
+      "searchPlaceholder": "ابحث عن دفعة أو صنف أو منطقة…",
+      "filterAll": "الكل",
+      "filterAvailable": "متاح",
+      "filterQuarantine": "في الحجر",
+      "filterRejected": "مرفوض",
+      "filterUnassigned": "غير معيّن",
+      "count_one": "دفعة {{count}}",
+      "count_other": "{{count}} دفعات",
+      "filterSuffix": " · تصفية: {{label}}",
+      "loading": "جارٍ تحميل الدفعات…",
+      "empty": "لا توجد دفعة مطابقة",
+      "traceTitle": "عرض تتبع الدفعة",
+      "cols": {
+        "internalLot": "الدفعة الداخلية",
+        "supplierLot": "دفعة المورد",
+        "variety": "الصنف",
+        "qty": "الكمية",
+        "zone": "منطقة التخزين",
+        "status": "الحالة",
+        "entryDate": "تاريخ الدخول"
+      },
+      "actions": {
+        "move": "نقل",
+        "assign": "تعيين",
+        "isolate": "عزل"
+      },
+      "statusShort": {
+        "STOCK_LIBERE": "مفرج عنه",
+        "EN_QUARANTAINE": "حجر",
+        "STOCK_REJETE": "مرفوض",
+        "NON_STOCKE": "غير معيّن"
+      },
+      "pageRange": "{{from}} إلى {{to}} من {{total}}",
+      "prev": "السابق",
+      "next": "التالي"
     }
   },
   "audit": {
@@ -1432,6 +1497,7 @@
   "receptionList": {
     "title": "الاستلام",
     "subtitle": "تسليمات اليوم، الإدخالات الجارية ومراقبة الجودة.",
+    "subtitleQc": "الدفعات المستلمة الجاهزة للفحص وسجل القرارات.",
     "loadError": "تعذّر تحميل الاستلامات. تحقق من الاتصال ثم أعد المحاولة.",
     "loading": "جارٍ التحميل…",
     "head": {
@@ -1495,6 +1561,10 @@
       "registryShort": "السجل",
       "qc": "فحص الجودة",
       "qcShort": "جودة",
+      "qcInspect": "للفحص",
+      "qcInspectShort": "للفحص",
+      "qcDone": "المكتملة",
+      "qcDoneShort": "المكتملة",
       "bra": "وصولات الاستلام",
       "braShort": "وصولات",
       "alerts": "التنبيهات",
@@ -2287,6 +2357,11 @@
     }
   },
   "hubs": {
+    "trackLot": "تتبع دفعة",
+    "trackBtn": "تتبع",
+    "lotPlaceholder": "رقم الدفعة",
+    "lotsInProgress": "{{count}} قيد التنفيذ",
+    "lotsBroken": "{{count}} مقطوعة",
     "today": "اليوم",
     "filiere": "سلسلة الإنتاج",
     "bureau": "المكتب",
@@ -2336,5 +2411,23 @@
     "refresh": "تحديث البيانات",
     "auditLog": "سجل التدقيق",
     "otherDevices": "سيتم تسجيل خروج أجهزتك الأخرى."
+  },
+  "dataState": {
+    "loading": "جارٍ التحميل: {{what}}…",
+    "retry": "إعادة المحاولة",
+    "sessionTitle": "انتهت الجلسة",
+    "sessionDetail": "أعد تسجيل الدخول لمواصلة عملك.",
+    "notFoundTitle": "العنصر غير موجود",
+    "notFoundDetail": "لم يعثر الخادم على {{what}}. تحقق من الرابط أو عد إلى القائمة.",
+    "restrictedTitle": "وصول مقيد",
+    "restrictedDetail": "دورك لا يغطي {{what}}. يمكن لمسؤولك طلب هذا الوصول.",
+    "offlineTitle": "غير متصل",
+    "offlineDetail": "الاتصال غير متاح. تعذر عرض {{what}}: حاول مرة أخرى عند استعادة الاتصال.",
+    "errorTitle": "البيانات غير متاحة",
+    "errorDetail": "تعذر على الخادم توفير {{what}}. هذه ليست قائمة فارغة.",
+    "emptyDefault": "لا توجد نتائج لـ {{what}}.",
+    "staleOnlineTitle": "تعذر التحديث",
+    "staleDetail": "بيانات من {{time}}، قد تكون قديمة.",
+    "staleDetailNoDate": "قد تكون هذه البيانات قديمة."
   }
 }

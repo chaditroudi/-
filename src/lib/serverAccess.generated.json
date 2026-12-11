@@ -11,6 +11,18 @@
     "responsable_reception",
     "responsable_stock"
   ],
+  "GET /api/reception-lots/lookup": [
+    "administrateur_systeme",
+    "directeur_general",
+    "directeur_usine",
+    "responsable_qualite",
+    "inspecteur_qualite",
+    "chef_reception",
+    "operateur_reception",
+    "magasinier_wms",
+    "responsable_reception",
+    "responsable_stock"
+  ],
   "GET /api/receptions/search": [
     "administrateur_systeme",
     "directeur_general",
@@ -109,6 +121,23 @@
     "responsable_stock"
   ],
   "GET /api/phase2/available-lots": [
+    "administrateur_systeme",
+    "directeur_general",
+    "directeur_usine",
+    "responsable_production",
+    "responsable_qualite",
+    "inspecteur_qualite",
+    "operateur_nettoyage",
+    "operateur_fumigation",
+    "operateur_triage_ia",
+    "operateur_conditionnement",
+    "operateur_emballage",
+    "magasinier_wms",
+    "resp_management_qualite",
+    "resp_qualite_haccp",
+    "responsable_stock"
+  ],
+  "GET /api/phase2/traceability/:lotNumber": [
     "administrateur_systeme",
     "directeur_general",
     "directeur_usine",
@@ -510,6 +539,23 @@
     "magasinier_wms",
     "responsable_logistique",
     "responsable_reception",
+    "responsable_stock"
+  ],
+  "POST /api/storage/move": [
+    "administrateur_systeme",
+    "directeur_general",
+    "directeur_usine",
+    "chef_reception",
+    "operateur_reception",
+    "magasinier_wms",
+    "responsable_logistique",
+    "responsable_reception",
+    "responsable_stock"
+  ],
+  "POST /api/storage/module3/zones": [
+    "administrateur_systeme",
+    "directeur_general",
+    "directeur_usine",
     "responsable_stock"
   ],
   "POST /api/purchasing/requisitions": [

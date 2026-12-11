@@ -71,6 +71,37 @@ export const productionApi = createApi({
       invalidatesTags: (_r, _e, arg) => ['ProductionOrder', { type: 'ProductionOrder', id: arg.id }],
     }),
 
+    planProductionOrder: b.mutation<ProductionOrder, string>({
+      query: (id) => ({ url: `/production/orders/${encodeURIComponent(id)}/plan`, method: 'POST' }),
+      transformResponse: (r: Envelope<ProductionOrder>) => r.data,
+      invalidatesTags: (_r, _e, id) => ['ProductionOrder', { type: 'ProductionOrder', id }],
+    }),
+
+    startProductionOrder: b.mutation<ProductionOrder, string>({
+      query: (id) => ({ url: `/production/orders/${encodeURIComponent(id)}/start`, method: 'POST' }),
+      transformResponse: (r: Envelope<ProductionOrder>) => r.data,
+      invalidatesTags: (_r, _e, id) => ['ProductionOrder', { type: 'ProductionOrder', id }, { type: 'LotAllocation', id }, 'LiberedLot'],
+    }),
+
+    completeProductionOrder: b.mutation<
+      ProductionOrder,
+      { id: string; actual_output_kg: number; waste_kg: number; notes?: string }
+    >({
+      query: ({ id, ...body }) => ({ url: `/production/orders/${encodeURIComponent(id)}/complete`, method: 'POST', data: body }),
+      transformResponse: (r: Envelope<ProductionOrder>) => r.data,
+      invalidatesTags: (_r, _e, arg) => ['ProductionOrder', { type: 'ProductionOrder', id: arg.id }, 'OutputLot'],
+    }),
+
+    cancelProductionOrder: b.mutation<ProductionOrder, { id: string; reason: string }>({
+      query: ({ id, reason }) => ({
+        url: `/production/orders/${encodeURIComponent(id)}/cancel`,
+        method: 'POST',
+        data: { reason },
+      }),
+      transformResponse: (r: Envelope<ProductionOrder>) => r.data,
+      invalidatesTags: (_r, _e, arg) => ['ProductionOrder', { type: 'ProductionOrder', id: arg.id }, { type: 'LotAllocation', id: arg.id }, 'LiberedLot'],
+    }),
+
     // ── Production Steps ───────────────────────────────────────────────────────
 
     listProductionSteps: b.query<ProductionStep[], string>({
@@ -121,7 +152,12 @@ export const productionApi = createApi({
 
     listLotAllocations: b.query<LotAllocation[], string>({
       query: (orderId) => ({ url: '/production/allocations', params: { order_id: orderId } }),
-      transformResponse: (r: Envelope<LotAllocation[]>) => r.data ?? [],
+      transformResponse: (r: Envelope<Array<Record<string, unknown>>>) =>
+        (r.data ?? []).map((row) => ({
+          ...row,
+          reception_lot_id: String(row.reception_lot_id ?? row.lot_id ?? ''),
+          allocated_quantity: Number(row.allocated_quantity ?? row.allocated_kg ?? 0),
+        })) as unknown as LotAllocation[],
       providesTags: (_r, _e, id) => [{ type: 'LotAllocation', id }],
     }),
 
@@ -181,6 +217,10 @@ export const {
   useGetProductionOrderQuery,
   useCreateProductionOrderMutation,
   useUpdateProductionOrderMutation,
+  usePlanProductionOrderMutation,
+  useStartProductionOrderMutation,
+  useCompleteProductionOrderMutation,
+  useCancelProductionOrderMutation,
   useListProductionStepsQuery,
   useCreateProductionStepMutation,
   useUpdateProductionStepMutation,

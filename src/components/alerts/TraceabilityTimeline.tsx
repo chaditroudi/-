@@ -194,7 +194,7 @@
                                recentLogIds.has(log.id) && "border-primary/40 bg-primary/5 shadow-sm"
                              )}>
                                <CardContent className="p-3">
-                                 <CollapsibleTrigger className="w-full text-start">
+                                 <CollapsibleTrigger className="min-h-11 w-full text-start">
                                    <div className="flex items-start justify-between">
                                      <div className="flex-1">
                                        <div className="flex items-center gap-2 flex-wrap">
@@ -213,9 +213,12 @@
                                          <span className="italic">{formatDistanceToNow(new Date(log.performed_at), { addSuffix: true, locale: getLocale() })}</span>
                                        </div>
                                      </div>
-                                     <Button variant="ghost" size="icon" className="h-6 w-6">
+                                     <span
+                                       aria-hidden="true"
+                                       className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                                     >
                                        {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                                     </Button>
+                                     </span>
                                    </div>
                                  </CollapsibleTrigger>
                                  <CollapsibleContent>

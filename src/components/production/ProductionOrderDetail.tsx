@@ -1,12 +1,15 @@
 import { canWrite } from '@/lib/apiAccess';
 import { toast } from 'sonner';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
-import { useOrderLotAllocations, useProductionOrder, useProductionConfig, useUpdateOrderStatus } from '@/hooks/useProduction';
+import { Textarea } from '@/components/ui/textarea';
+import { useOrderLotAllocations, useOutputLots, useProductionOrder, useProductionConfig, useUpdateOrderStatus } from '@/hooks/useProduction';
 import { ProductionStepCard } from './ProductionStepCard';
 import { LotAllocationPanel } from './LotAllocationPanel';
 import { OutputLotPanel } from './OutputLotPanel';
@@ -43,7 +46,15 @@ export const ProductionOrderDetail = ({ open, onOpenChange, orderId }: Productio
   const { data: order, isLoading } = useProductionOrder(orderId);
   const updateStatus = useUpdateOrderStatus();
   const { data: lotAllocations = [] } = useOrderLotAllocations(orderId);
+  const { data: outputLots = [] } = useOutputLots(orderId);
   const { user, profile, roles } = useAuthContext();
+
+  const [completeOpen, setCompleteOpen] = useState(false);
+  const [completeOutputKg, setCompleteOutputKg] = useState('');
+  const [completeWasteKg, setCompleteWasteKg] = useState('');
+  const [completeNotes, setCompleteNotes] = useState('');
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
 
   const canUpdate = canWrite(roles, 'productionUpdate');
   const actorName = profile?.full_name || user?.email || undefined;
@@ -67,18 +78,85 @@ export const ProductionOrderDetail = ({ open, onOpenChange, orderId }: Productio
   const completedSteps = sortedSteps.filter((step) => step.status === 'completed').length;
   const skippedSteps = sortedSteps.filter((step) => step.status === 'skipped').length;
   const inProgressSteps = sortedSteps.filter((step) => step.status === 'in_progress').length;
+  const incompleteMandatorySteps = sortedSteps.filter(
+    (step) => step.is_mandatory !== false && !['completed', 'skipped'].includes(step.status),
+  );
   const totalSteps = sortedSteps.length;
   const progress = getOrderProgress(order);
   const activeStepIndex = sortedSteps.findIndex((step) => step.status === 'in_progress');
   const nextPendingIndex = activeStepIndex === -1 ? sortedSteps.findIndex((step) => step.status === 'pending') : -1;
   const highlightedStepIndex = activeStepIndex !== -1 ? activeStepIndex : nextPendingIndex;
 
+  const totalInputKg = useMemo(
+    () =>
+      lotAllocations.reduce(
+        (sum, alloc) => sum + Number(alloc.consumed_kg ?? alloc.allocated_quantity ?? alloc.allocated_kg ?? 0),
+        0,
+      ),
+    [lotAllocations],
+  );
+  const recordedOutputKg = useMemo(
+    () => outputLots.reduce((sum, lot) => sum + Number(lot.quantity ?? 0), 0),
+    [outputLots],
+  );
+  const recordedStepWasteKg = useMemo(
+    () => sortedSteps.reduce((sum, step) => sum + Number(step.waste_quantity ?? 0), 0),
+    [sortedSteps],
+  );
+
   if (!orderId) return null;
 
-  const handleStatusChange = (newStatus: ProductionOrderStatus) => {
+  const handleStatusChange = (
+    newStatus: ProductionOrderStatus,
+    extra?: { actual_output_kg?: number; waste_kg?: number; notes?: string; reason?: string },
+  ) => {
     if (!canUpdate) return;
-    void updateStatus.mutateAsync({ id: orderId, status: newStatus, performed_by: actorName }).catch(error => toast.error(error instanceof Error ? error.message : "Modification indisponible"));
+    return updateStatus
+      .mutateAsync({ id: orderId, status: newStatus, performed_by: actorName, ...extra })
+      .catch((error) => {
+        toast.error(error instanceof Error ? error.message : 'Modification indisponible');
+        throw error;
+      });
   };
+
+  const openCompleteModal = () => {
+    const defaultWaste = Math.max(0, Math.round(recordedStepWasteKg * 100) / 100);
+    const defaultOut =
+      recordedOutputKg > 0
+        ? Math.round(recordedOutputKg * 100) / 100
+        : Math.max(0, Math.round((totalInputKg - defaultWaste) * 100) / 100);
+    setCompleteOutputKg(String(defaultOut));
+    setCompleteWasteKg(String(defaultWaste));
+    setCompleteNotes(order?.notes ?? '');
+    setCompleteOpen(true);
+  };
+
+  const submitCompleteOrder = async () => {
+    const actualOut = Number(completeOutputKg);
+    const waste = Number(completeWasteKg || 0);
+    if (!Number.isFinite(actualOut) || actualOut < 0 || !Number.isFinite(waste) || waste < 0) return;
+    await handleStatusChange('completed', {
+      actual_output_kg: actualOut,
+      waste_kg: waste,
+      notes: completeNotes.trim() || undefined,
+    }).then(() => setCompleteOpen(false)).catch(() => null);
+  };
+
+  const submitCancelOrder = async () => {
+    const trimmed = cancelReason.trim();
+    if (trimmed.length < 3) return;
+    await handleStatusChange('cancelled', { reason: trimmed }).then(() => {
+      setCancelOpen(false);
+      setCancelReason('');
+    }).catch(() => null);
+  };
+
+  const parsedCompleteOut = Number(completeOutputKg);
+  const parsedCompleteWaste = Number(completeWasteKg || 0);
+  const completeBalanceGap =
+    totalInputKg > 0 && Number.isFinite(parsedCompleteOut) && Number.isFinite(parsedCompleteWaste)
+      ? Math.round((totalInputKg - parsedCompleteOut - parsedCompleteWaste) * 100) / 100
+      : null;
 
   const statusMessage =
     order?.status === 'draft'
@@ -92,6 +170,7 @@ export const ProductionOrderDetail = ({ open, onOpenChange, orderId }: Productio
             : 'Annulé, retiré du flux actif.';
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] max-w-6xl overflow-hidden p-0">
         {isLoading ? (
@@ -127,7 +206,7 @@ export const ProductionOrderDetail = ({ open, onOpenChange, orderId }: Productio
                     {order.status === 'draft' && (
                       <ActionButton disabled={!canUpdate}
                         loading={updateStatus.isPending}
-                        onClick={() => handleStatusChange('planned')}
+                        onClick={() => void handleStatusChange('planned')?.catch(() => null)}
                       >
                         {t('common.planOrder')}
                       </ActionButton>
@@ -136,7 +215,7 @@ export const ProductionOrderDetail = ({ open, onOpenChange, orderId }: Productio
                     {order.status === 'planned' && (
                       <ActionButton
                         loading={updateStatus.isPending}
-                        onClick={() => handleStatusChange('in_progress')}
+                        onClick={() => void handleStatusChange('in_progress')?.catch(() => null)}
                         disabled={!canUpdate || (lotAllocations.length === 0)}
                       >
                         <Play className="me-2 h-4 w-4" />
@@ -144,25 +223,28 @@ export const ProductionOrderDetail = ({ open, onOpenChange, orderId }: Productio
                       </ActionButton>
                     )}
 
+                    {(order.status === 'draft' || order.status === 'planned' || order.status === 'in_progress') && (
+                      <ActionButton
+                        disabled={!canUpdate}
+                        tone="danger"
+                        loading={updateStatus.isPending}
+                        onClick={() => setCancelOpen(true)}
+                      >
+                        <XCircle className="me-2 h-4 w-4" />
+                        {t('common.cancel')}
+                      </ActionButton>
+                    )}
+
                     {order.status === 'in_progress' && (
-                      <>
-                        <ActionButton disabled={!canUpdate}
-                          tone="danger"
-                          loading={updateStatus.isPending}
-                          onClick={() => handleStatusChange('cancelled')}
-                        >
-                          <XCircle className="me-2 h-4 w-4" />
-                          {t('common.cancel')}
-                        </ActionButton>
-                        <ActionButton disabled={!canUpdate}
-                          tone="success"
-                          loading={updateStatus.isPending}
-                          onClick={() => handleStatusChange('completed')}
-                        >
-                          <CheckCircle className="me-2 h-4 w-4" />
-                          {t('common.completeOrder')}
-                        </ActionButton>
-                      </>
+                      <ActionButton
+                        disabled={!canUpdate}
+                        tone="success"
+                        loading={updateStatus.isPending}
+                        onClick={openCompleteModal}
+                      >
+                        <CheckCircle className="me-2 h-4 w-4" />
+                        {t('common.completeOrder')}
+                      </ActionButton>
                     )}
                   </div>
                   {order.status === 'planned' && lotAllocations.length === 0 && (
@@ -267,6 +349,139 @@ export const ProductionOrderDetail = ({ open, onOpenChange, orderId }: Productio
         )}
       </DialogContent>
     </Dialog>
+
+    <Dialog open={completeOpen} onOpenChange={setCompleteOpen}>
+      <DialogContent className="max-w-md">
+        <DialogHeader className="text-start">
+          <DialogTitle>Clôturer l'ordre {order?.order_number}</DialogTitle>
+          <DialogDescription>
+            Vérifiez les étapes obligatoires et les quantités finales pour clôturer le bilan matière.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          {incompleteMandatorySteps.length > 0 && (
+            <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
+              Étapes obligatoires restantes :{' '}
+              <strong>{incompleteMandatorySteps.map((s) => s.step_definition?.name || s.name || `Étape ${s.sequence_order}`).join(', ')}</strong>
+            </div>
+          )}
+          <dl className="grid grid-cols-2 gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
+            <div>
+              <dt className="text-xs text-muted-foreground">Entrée MP allouée</dt>
+              <dd className="font-semibold tabular-nums">{totalInputKg} {order?.unit ?? 'kg'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Lots PF enregistrés</dt>
+              <dd className="font-semibold tabular-nums">{recordedOutputKg} {order?.unit ?? 'kg'}</dd>
+            </div>
+          </dl>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="order-complete-output">Production nette ({order?.unit ?? 'kg'})</Label>
+              <Input
+                id="order-complete-output"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="0.1"
+                className="h-12 text-lg font-semibold tabular-nums"
+                value={completeOutputKg}
+                onChange={(e) => setCompleteOutputKg(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="order-complete-waste">Pertes / Déchets ({order?.unit ?? 'kg'})</Label>
+              <Input
+                id="order-complete-waste"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="0.1"
+                className="h-12 text-lg font-semibold tabular-nums"
+                value={completeWasteKg}
+                onChange={(e) => setCompleteWasteKg(e.target.value)}
+              />
+            </div>
+          </div>
+          {completeBalanceGap != null && (
+            <p role="status" className={cn('rounded-lg border px-3 py-2 text-xs font-medium', Math.abs(completeBalanceGap) < 0.05 ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900')}>
+              {Math.abs(completeBalanceGap) < 0.05
+                ? 'Bilan matière équilibré (entrée = sortie + pertes).'
+                : `Écart bilan matière : ${completeBalanceGap} ${order?.unit ?? 'kg'} (vérifié côté serveur).`}
+            </p>
+          )}
+          <div className="space-y-1.5">
+            <Label htmlFor="order-complete-notes">Observations clôture</Label>
+            <Textarea
+              id="order-complete-notes"
+              rows={2}
+              value={completeNotes}
+              onChange={(e) => setCompleteNotes(e.target.value)}
+              placeholder="Optionnel"
+            />
+          </div>
+        </div>
+        <DialogFooter className="gap-2">
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => setCompleteOpen(false)}>
+            Annuler
+          </Button>
+          <Button
+            type="button"
+            className="min-h-11 bg-emerald-700 font-semibold hover:bg-emerald-800"
+            onClick={() => void submitCompleteOrder()}
+            disabled={
+              updateStatus.isPending ||
+              incompleteMandatorySteps.length > 0 ||
+              completeOutputKg.trim() === '' ||
+              !Number.isFinite(parsedCompleteOut) ||
+              parsedCompleteOut < 0 ||
+              !Number.isFinite(parsedCompleteWaste) ||
+              parsedCompleteWaste < 0
+            }
+          >
+            {updateStatus.isPending && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
+            Confirmer la clôture
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+      <DialogContent className="max-w-md">
+        <DialogHeader className="text-start">
+          <DialogTitle>Annuler l'ordre {order?.order_number}</DialogTitle>
+          <DialogDescription>
+            Cette action retire l'ordre du flux actif et restitue les lots alloués. Indiquez le motif.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          <Label htmlFor="order-cancel-reason">Motif d'annulation *</Label>
+          <Textarea
+            id="order-cancel-reason"
+            rows={3}
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+            placeholder="Ex : Changement de programme ou lot MP non conforme"
+          />
+        </div>
+        <DialogFooter className="gap-2">
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => setCancelOpen(false)}>
+            Retour
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            className="min-h-11 font-semibold"
+            onClick={() => void submitCancelOrder()}
+            disabled={updateStatus.isPending || cancelReason.trim().length < 3}
+          >
+            {updateStatus.isPending && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
+            Confirmer l'annulation
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 };
 
@@ -320,6 +535,7 @@ function ActionButton({
       onClick={onClick}
       disabled={loading || disabled}
       className={cn(
+        'min-h-11 px-4 font-semibold',
         tone === 'success' && 'bg-emerald-700 hover:bg-emerald-800',
         tone === 'danger' && 'bg-red-700 hover:bg-red-800',
       )}

@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { useSettingsContext } from '@/contexts/SettingsContext';
+import { readFactorySession } from '@/lib/factorySession';
 import { getSseConnection } from '@/lib/sseClient';
 import {
   getNotificationFingerprint,
@@ -64,7 +65,10 @@ export const useNotifications = (unreadOnly = false) => {
   };
 };
 
-export const useNotificationSummary = () => useGetNotificationSummaryQuery(undefined, { pollingInterval: 60_000 });
+export const useNotificationSummary = () => {
+  const hasSession = Boolean(readFactorySession()?.accessToken);
+  return useGetNotificationSummaryQuery(undefined, { pollingInterval: 60_000, skip: !hasSession });
+};
 
 export const useNotificationRealtimeState = () => ({
   recentNotifications: useAppSelector(selectRecentRealtimeNotifications),

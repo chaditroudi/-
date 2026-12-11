@@ -45,6 +45,8 @@ function Choice({ selected, onSelect, title, hint }: { selected: boolean; onSele
   );
 }
 
+const roundKg = (value: number) => Math.round(value * 1000) / 1000;
+
 export function NettoyagePanel({ currentUser = 'Utilisateur' }: { currentUser?: string }) {
   const { t } = useTranslation();
   const label = (key: string, values?: Record<string, unknown>) => t(`cleaning.${key}`, values);
@@ -57,10 +59,28 @@ export function NettoyagePanel({ currentUser = 'Utilisateur' }: { currentUser?: 
 
   const [showCreate, setShowCreate] = useState(false);
   const [closingId, setClosingId] = useState<string | null>(null);
+  const [wasteManuallyEdited, setWasteManuallyEdited] = useState(false);
 
   const active = cycles.filter((c) => c.status === 'EN_COURS');
   const recent = cycles.filter((c) => c.status !== 'EN_COURS').slice(0, 10);
   const closingCycle = cycles.find((c) => c.id === closingId);
+
+  const findMatchingSource = (cycle?: (typeof cycles)[number]) =>
+    cycle
+      ? sources.data?.find(
+          (lot) =>
+            lot.lot_number === cycle.lot_number ||
+            (Boolean(cycle.reception_id) && lot.source_reception_id === cycle.reception_id),
+        )
+      : undefined;
+
+  const closingSourceLot = findMatchingSource(closingCycle);
+  const closingReferenceWeight =
+    closingCycle?.weight_in_kg != null && closingCycle.weight_in_kg > 0
+      ? roundKg(closingCycle.weight_in_kg)
+      : closingSourceLot?.current_quantity != null && closingSourceLot.current_quantity > 0
+        ? roundKg(closingSourceLot.current_quantity)
+        : null;
 
   // Create form state
   const [sourceId, setSourceId] = useState('');
@@ -82,6 +102,67 @@ export function NettoyagePanel({ currentUser = 'Utilisateur' }: { currentUser?: 
     turbidity_ntu: '',
     ph_water: '',
   });
+
+  const applySmartBalance = (nextIn: string, nextOut: string, currentWaste: string, isManualWaste: boolean) => {
+    if (isManualWaste) return currentWaste;
+    const inNum = Number(nextIn);
+    const outNum = Number(nextOut);
+    if (
+      nextIn.trim() !== '' &&
+      nextOut.trim() !== '' &&
+      Number.isFinite(inNum) &&
+      Number.isFinite(outNum) &&
+      inNum > 0 &&
+      outNum > 0 &&
+      outNum <= inNum
+    ) {
+      return String(roundKg(inNum - outNum));
+    }
+    return '';
+  };
+
+  const openClosingDialog = (cycle: (typeof cycles)[number]) => {
+    const matched = findMatchingSource(cycle);
+    const initialIn =
+      cycle.weight_in_kg != null && cycle.weight_in_kg > 0
+        ? roundKg(cycle.weight_in_kg)
+        : matched?.current_quantity != null && matched.current_quantity > 0
+          ? roundKg(matched.current_quantity)
+          : null;
+    setWasteManuallyEdited(false);
+    setCloseForm({
+      weight_in_kg: initialIn != null ? String(initialIn) : '',
+      weight_out_kg: '',
+      waste_weight_kg: '',
+      waste_category: 'ORGANIQUE',
+      turbidity_ntu: '',
+      ph_water: '',
+    });
+    setClosingId(cycle.id);
+  };
+
+  const updateWeightIn = (val: string) =>
+    setCloseForm((p) => ({
+      ...p,
+      weight_in_kg: val,
+      waste_weight_kg: applySmartBalance(val, p.weight_out_kg, p.waste_weight_kg, wasteManuallyEdited),
+    }));
+
+  const updateWeightOut = (val: string) =>
+    setCloseForm((p) => ({
+      ...p,
+      weight_out_kg: val,
+      waste_weight_kg: applySmartBalance(p.weight_in_kg, val, p.waste_weight_kg, wasteManuallyEdited),
+    }));
+
+  const updateWaste = (val: string) => {
+    const isManual = val.trim() !== '';
+    setWasteManuallyEdited(isManual);
+    setCloseForm((p) => ({
+      ...p,
+      waste_weight_kg: isManual ? val : applySmartBalance(p.weight_in_kg, p.weight_out_kg, '', false),
+    }));
+  };
 
   const handleCreate = async () => {
     if (!selectedLot) return;
@@ -117,11 +198,20 @@ export function NettoyagePanel({ currentUser = 'Utilisateur' }: { currentUser?: 
   };
 
   // Read-only views of what is typed: the yield and the gap the server's mass balance will check.
+  const hasIn = closeForm.weight_in_kg.trim() !== '';
+  const hasOut = closeForm.weight_out_kg.trim() !== '';
+  const hasWaste = closeForm.waste_weight_kg.trim() !== '';
   const weightIn = Number(closeForm.weight_in_kg);
   const weightOut = Number(closeForm.weight_out_kg);
   const waste = Number(closeForm.waste_weight_kg);
-  const yieldPct = closeForm.weight_in_kg && closeForm.weight_out_kg && weightIn > 0 ? (weightOut / weightIn) * 100 : null;
-  const gap = closeForm.weight_in_kg && closeForm.weight_out_kg && closeForm.waste_weight_kg ? weightIn - weightOut - waste : null;
+  const outputExceedsInput = hasIn && hasOut && Number.isFinite(weightIn) && Number.isFinite(weightOut) && weightIn > 0 && weightOut > weightIn;
+  const hasInvalidNegative =
+    (hasIn && (!Number.isFinite(weightIn) || weightIn <= 0)) ||
+    (hasOut && (!Number.isFinite(weightOut) || weightOut <= 0)) ||
+    (hasWaste && (!Number.isFinite(waste) || waste < 0));
+  const canSubmitClose = Boolean(closingId) && hasIn && hasOut && hasWaste && !outputExceedsInput && !hasInvalidNegative;
+  const yieldPct = hasIn && hasOut && weightIn > 0 && weightOut > 0 ? (weightOut / weightIn) * 100 : null;
+  const gap = hasIn && hasOut && hasWaste ? roundKg(weightIn - weightOut - waste) : null;
   const readyCount = sources.data?.length;
   const bigNumber = 'h-14 text-2xl font-semibold tabular-nums';
 
@@ -181,7 +271,7 @@ export function NettoyagePanel({ currentUser = 'Utilisateur' }: { currentUser?: 
                   <div className="rounded-xl bg-secondary/60 px-3 py-2"><dt className="text-muted-foreground">{label('operator')}</dt><dd className="truncate font-semibold">{c.operator_name || '—'}</dd></div>
                   <div className="rounded-xl bg-secondary/60 px-3 py-2"><dt className="text-muted-foreground">{label('started')}</dt><dd className="font-semibold tabular-nums">{formatTime(c.started_at)}</dd></div>
                 </dl>
-                <Button className="min-h-12 w-full sm:w-auto sm:self-end" onClick={() => setClosingId(c.id)}>
+                <Button size="xl" className="w-full sm:w-auto sm:self-end" onClick={() => openClosingDialog(c)}>
                   <CheckCircle2 aria-hidden />
                   {label('close')}
                 </Button>
@@ -231,7 +321,7 @@ export function NettoyagePanel({ currentUser = 'Utilisateur' }: { currentUser?: 
                 value={sourceId}
                 onChange={(e) => setSourceId(e.target.value)}
                 disabled={sources.isLoading}
-                className="flex h-12 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-14 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="">{label('selectLot')}</option>
                 {sources.data?.map((lot) => <option key={lot.id} value={lot.id}>{lot.lot_number} · {lot.current_quantity} {lot.unit}</option>)}
@@ -267,8 +357,8 @@ export function NettoyagePanel({ currentUser = 'Utilisateur' }: { currentUser?: 
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" className="min-h-12" onClick={() => setShowCreate(false)}>{label('cancel')}</Button>
-            <Button className="min-h-12 font-semibold" onClick={handleCreate} disabled={createCycle.isPending || !selectedLot}>
-              {createCycle.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            <Button size="xl" className="font-semibold" onClick={handleCreate} disabled={createCycle.isPending || !selectedLot}>
+              {createCycle.isPending && <Loader2 className="h-5 w-5 animate-spin" />}
               {label('start')}
             </Button>
           </DialogFooter>
@@ -286,18 +376,48 @@ export function NettoyagePanel({ currentUser = 'Utilisateur' }: { currentUser?: 
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            {closingReferenceWeight != null && closingReferenceWeight > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-accent/50 px-3 py-2">
+                <span className="text-sm font-medium text-foreground">
+                  {label('availableLotWeight', { qty: formatNumber(closingReferenceWeight) })}
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-10 font-semibold"
+                    onClick={() => updateWeightIn(String(roundKg(closingReferenceWeight)))}
+                  >
+                    {label('fullLot', { qty: formatNumber(closingReferenceWeight) })}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-10 font-semibold"
+                    onClick={() => updateWeightIn(String(roundKg(closingReferenceWeight * 0.5)))}
+                  >
+                    {label('halfLot', { qty: formatNumber(roundKg(closingReferenceWeight * 0.5)) })}
+                  </Button>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="cleaning-input" className="text-sm font-medium">{label('input')}</Label>
-                <Input id="cleaning-input" type="number" inputMode="decimal" className={bigNumber} value={closeForm.weight_in_kg} onChange={(e) => setCloseForm(p => ({ ...p, weight_in_kg: e.target.value }))} />
+                <Input id="cleaning-input" type="number" min={0} step="0.1" inputMode="decimal" className={bigNumber} value={closeForm.weight_in_kg} onChange={(e) => updateWeightIn(e.target.value)} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="cleaning-output" className="text-sm font-medium">{label('output')}</Label>
-                <Input id="cleaning-output" type="number" inputMode="decimal" className={bigNumber} value={closeForm.weight_out_kg} onChange={(e) => setCloseForm(p => ({ ...p, weight_out_kg: e.target.value }))} />
+                <Input id="cleaning-output" type="number" min={0} step="0.1" inputMode="decimal" className={bigNumber} value={closeForm.weight_out_kg} onChange={(e) => updateWeightOut(e.target.value)} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="cleaning-waste" className="text-sm font-medium">{label('waste')}</Label>
-                <Input id="cleaning-waste" type="number" inputMode="decimal" className={bigNumber} value={closeForm.waste_weight_kg} onChange={(e) => setCloseForm(p => ({ ...p, waste_weight_kg: e.target.value }))} />
+                <Input id="cleaning-waste" type="number" min={0} step="0.1" inputMode="decimal" className={bigNumber} value={closeForm.waste_weight_kg} onChange={(e) => updateWaste(e.target.value)} />
+                {!wasteManuallyEdited && closeForm.waste_weight_kg !== '' && (
+                  <p className="text-xs text-muted-foreground">{label('autoWasteHint')}</p>
+                )}
               </div>
               <div className={cn('flex flex-col justify-end rounded-xl border px-3 py-2',
                 yieldPct == null ? 'bg-secondary/60' : yieldPct < MIN_YIELD ? 'border-destructive/30 bg-destructive/5' : 'border-primary/30 bg-accent')}>
@@ -308,7 +428,12 @@ export function NettoyagePanel({ currentUser = 'Utilisateur' }: { currentUser?: 
                 {yieldPct != null && yieldPct < MIN_YIELD && <span className="text-xs font-semibold text-destructive">{label('lowYield')}</span>}
               </div>
             </div>
-            {gap != null && (
+            {(outputExceedsInput || hasInvalidNegative) && (
+              <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive">
+                {outputExceedsInput ? label('outputExceedsInput') : label('negativeWeightError')}
+              </p>
+            )}
+            {!outputExceedsInput && !hasInvalidNegative && gap != null && (
               <p role="status" className={cn('rounded-xl border px-3 py-2 text-sm', Math.abs(gap) < 0.05 ? 'border-primary/30 bg-accent' : 'border-warning/30 bg-sand')}>
                 {Math.abs(gap) < 0.05 ? label('balanceOk') : label('balanceGap', { gap: formatNumber(gap) })}
               </p>
@@ -334,8 +459,8 @@ export function NettoyagePanel({ currentUser = 'Utilisateur' }: { currentUser?: 
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" className="min-h-12" onClick={() => setClosingId(null)}>{label('cancel')}</Button>
-            <Button className="min-h-12 font-semibold" onClick={handleClose} disabled={closeCycle.isPending || !closeForm.weight_in_kg || !closeForm.weight_out_kg || !closeForm.waste_weight_kg}>
-              {closeCycle.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            <Button size="xl" className="font-semibold" onClick={handleClose} disabled={closeCycle.isPending || !canSubmitClose}>
+              {closeCycle.isPending && <Loader2 className="h-5 w-5 animate-spin" />}
               {label('submitClose')}
             </Button>
           </DialogFooter>
