@@ -139,10 +139,16 @@ try {
 
   console.log("\nRealtime contents");
   const portalStream = await openStream(portal);
-  const suppliers = await api("POST", "/suppliers", director, {
-    code: `ISO-${Date.now()}`, name: "Fournisseur fictif", email: "fournisseur.externe@test.local", supplier_status: "active",
+  // The portal account is linked to the seeded demo supplier through its email; a second
+  // supplier with the same email would hand that account another record, so it is refused.
+  const duplicate = await api("POST", "/suppliers", director, {
+    code: `ISO-${Date.now()}`, name: "Fournisseur fictif", email: "Fournisseur.Externe@test.local", supplier_status: "active",
     is_active: true, country: "TN", agreed_price_tnd_per_kg: 10, contract_start_date: "2026-01-01", contract_end_date: "2099-12-31",
   });
+  check(duplicate.status === 400 && duplicate.body?.error?.code === "SUPPLIER_DUPLICATE_IDENTITY", "a second supplier cannot take a portal account's email", duplicate.status);
+  const linked = (await api("GET", "/suppliers", director)).body.data.filter((row) => String(row.email).toLowerCase() === "fournisseur.externe@test.local");
+  if (linked.length !== 1) throw new Error(`Expected one supplier linked to the portal account, found ${linked.length}`);
+  const suppliers = { body: { data: linked[0] } };
   const other = await api("POST", "/suppliers", director, {
     code: `ISO-B-${Date.now()}`, name: "Autre fournisseur", email: "autre@test.local", supplier_status: "active",
     is_active: true, country: "TN", contract_start_date: "2026-01-01", contract_end_date: "2099-12-31",
@@ -227,8 +233,11 @@ try {
   const cachesAfterUse = await page.evaluate(() => caches.keys());
   check(!cachesAfterUse.includes("api-cache"), "the service worker keeps no API cache", cachesAfterUse);
 
+  // Sign-out lives in the account menu ("Mon compte"); open it the way a user does.
+  await page.click('button[aria-label^="Mon compte"]');
+  await page.waitForSelector('[role="menuitem"]', { timeout: 5_000 });
   await page.evaluate(() => {
-    const control = [...document.querySelectorAll("button")].find((button) => /déconnexion|déconnecter|sign out/i.test(`${button.getAttribute("aria-label") ?? ""} ${button.title} ${button.textContent}`));
+    const control = [...document.querySelectorAll('[role="menuitem"], button')].find((item) => /déconnexion|déconnecter|sign out/i.test(`${item.getAttribute("aria-label") ?? ""} ${item.textContent}`));
     if (!control) throw new Error("No sign-out control found");
     control.click();
   });

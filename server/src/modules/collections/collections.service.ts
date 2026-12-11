@@ -133,13 +133,15 @@ const duplicateIdentityClauses = (row: any) => {
   if (row.code) clauses.push(caseInsensitive("code", String(row.code).trim()));
   if (row.fiscal_identifier) clauses.push(caseInsensitive("fiscal_identifier", String(row.fiscal_identifier).trim()));
   if (row.id_document_number) clauses.push(caseInsensitive("id_document_number", String(row.id_document_number).trim()));
+  // The email links a supplier portal account to its record: one email, one supplier.
+  if (String(row.email || "").trim()) clauses.push(caseInsensitive("email", String(row.email).trim()));
   return clauses;
 };
 
-const assertUniqueSuppliers = async (rows: any[], excludedIds: string[] = []) => {
+export const assertUniqueSuppliers = async (rows: any[], excludedIds: string[] = []) => {
   const seen = new Set<string>();
   for (const row of rows) {
-    for (const field of ["code", "fiscal_identifier", "id_document_number"]) {
+    for (const field of ["code", "fiscal_identifier", "id_document_number", "email"]) {
       const value = String(row[field] || "").trim().toLowerCase();
       if (!value) continue;
       const key = `${field}:${value}`;
@@ -155,7 +157,7 @@ const assertUniqueSuppliers = async (rows: any[], excludedIds: string[] = []) =>
     .find({ $or: clauses, id: { $nin: excludedIds } })
     .lean()
     .exec();
-  if (existing.length > 0) throw badRequest("SUPPLIER_DUPLICATE_IDENTITY", "Supplier code or identity document already exists.");
+  if (existing.length > 0) throw badRequest("SUPPLIER_DUPLICATE_IDENTITY", "Supplier code, email or identity document already exists.");
 };
 
 @Injectable()
